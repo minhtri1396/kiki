@@ -30,27 +30,30 @@ impl HttpTransport for UreqTransport {
         if let Some(left) = ctx.remaining() {
             timeout = timeout.min(left);
         }
-        let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .http_status_as_error(false)
+            .build()
+            .into();
         let auth = base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", request.user, request.token));
-        let mut req = agent
-            .request(request.method.as_str(), url)
-            .set("Authorization", &format!("Basic {auth}"))
-            .set("Accept", "application/json");
+        let req = ureq::http::Request::builder()
+            .method(request.method.as_str())
+            .uri(url)
+            .header("Authorization", format!("Basic {auth}"))
+            .header("Accept", "application/json");
         let result = match request.payload {
-            Some(body) => {
-                req = req.set("Content-Type", "application/json");
-                req.send_bytes(body)
-            }
-            None => req.call(),
+            Some(payload) => agent.run(
+                req.header("Content-Type", "application/json")
+                    .body(payload)
+                    .map_err(|err| anyhow!("{verb} \"{url}\": {err}"))?,
+            ),
+            None => agent.run(req.body(()).map_err(|err| anyhow!("{verb} \"{url}\": {err}"))?),
         };
-        let res = match result {
-            Ok(res) => res,
-            Err(ureq::Error::Status(_, res)) => res,
-            Err(err) => return Err(anyhow!("{verb} \"{url}\": {err}")),
-        };
-        let status = res.status();
+        let res = result.map_err(|err| anyhow!("{verb} \"{url}\": {err}"))?;
+        let status = res.status().as_u16();
         let mut body = Vec::new();
-        res.into_reader()
+        res.into_body()
+            .into_reader()
             .take(MAX_BODY)
             .read_to_end(&mut body)
             .map_err(|err| anyhow!("{verb} \"{url}\": {err}"))?;
