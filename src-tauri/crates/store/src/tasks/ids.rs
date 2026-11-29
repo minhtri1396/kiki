@@ -1,7 +1,7 @@
 //! Task and group ids: ULIDs, 48 bits of millisecond time then 80 random bits, as 26 Crockford base32 characters.
 
 use anyhow::Result;
-use rand::RngCore;
+use rand::TryRng;
 
 const ULID_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -18,7 +18,7 @@ pub(crate) fn new_task_id() -> Result<String> {
     raw[3] = (ms >> 16) as u8;
     raw[4] = (ms >> 8) as u8;
     raw[5] = ms as u8;
-    rand::rngs::OsRng.try_fill_bytes(&mut raw[6..])?;
+    rand::rngs::SysRng.try_fill_bytes(&mut raw[6..])?;
     Ok(encode_ulid(&raw))
 }
 

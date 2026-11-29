@@ -197,9 +197,9 @@ pub fn look_path(name: &str) -> Option<std::path::PathBuf> {
 
 /// Random lowercase hex string of `n` bytes (2n characters), like `hex(crypto/rand)`.
 pub fn random_hex(n: usize) -> String {
-    use rand::RngCore;
+    use rand::TryRng;
     let mut buf = vec![0u8; n];
-    rand::rngs::OsRng.fill_bytes(&mut buf);
+    rand::rngs::SysRng.try_fill_bytes(&mut buf).expect("system rng");
     hex::encode(buf)
 }
 

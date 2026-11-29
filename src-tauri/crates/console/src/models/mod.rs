@@ -143,20 +143,29 @@ pub fn claude_models(ctx: &Ctx) -> Vec<Model> {
         return Vec::new();
     }
     let timeout = ctx.remaining().unwrap_or(Duration::from_secs(4));
-    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
     let resp = match agent
         .get(CLAUDE_MODEL_DOC_URL)
-        .set("Accept", "text/plain, text/markdown")
+        .header("Accept", "text/plain, text/markdown")
         .call()
     {
         Ok(resp) => resp,
         Err(_) => return Vec::new(),
     };
-    if resp.status() != 200 {
+    if resp.status().as_u16() != 200 {
         return Vec::new();
     }
     let mut body = Vec::new();
-    if resp.into_reader().take(1 << 20).read_to_end(&mut body).is_err() {
+    if resp
+        .into_body()
+        .into_reader()
+        .take(1 << 20)
+        .read_to_end(&mut body)
+        .is_err()
+    {
         return Vec::new();
     }
     parse_claude_model_doc(&String::from_utf8_lossy(&body))
