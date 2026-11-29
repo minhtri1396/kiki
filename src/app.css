@@ -1802,18 +1802,25 @@ button.team-share-card {
   outline-color: var(--danger);
 }
 
+.team-name .choice-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
 .team-name .choice-row > label {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
   white-space: nowrap;
-  flex: 1;
+  flex: none;
   min-width: 0;
 }
 
+.team-name .choice-row select,
 .team-name .choice-row input[type="text"] {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
+  flex: none;
+  margin-top: 0.35rem;
 }
 
 .field-error {
@@ -1894,6 +1901,43 @@ select option:disabled {
 
 .setup-mode-field .field,
 .appearance-setup .field { max-width: none; }
+
+#panel-team .team-form-view {
+  margin: 0 0 1.35rem;
+  padding: 0.95rem 1rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 40%, var(--card));
+}
+
+#panel-team .team-setup {
+  margin: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+#panel-team .team-form-view .team-share {
+  margin-top: 0.35rem;
+  padding-top: 0.95rem;
+}
+
+#panel-team .team-form-view .team-share select {
+  width: 100%;
+  max-width: calc(min(1080px, 100vw - 2rem) - 2.2rem - 8px);
+}
+
+#panel-team .team-form-save {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.95rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+#panel-team .team-name,
+#panel-team .team-setup > .field:has(#team-user) {
+  max-width: calc(min(1080px, 100vw - 2rem) - 2.2rem - 8px);
+}
 
 .team-setup,
 .generate-setup,

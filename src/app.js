@@ -57,6 +57,7 @@ let teamShare = null;
 let teamStage = 0;
 let teamListedPath = "";
 let teamListedMembers = [];
+let teamStageRequested = "";
 let agentMemberBusy = false;
 let agentMemberChoice = null;
 let agentMemberTeam = "";
@@ -215,30 +216,23 @@ function renderTeamPanel(data) {
   paintMemberInUse(team.member || "");
   const body = document.querySelector("#team-share-body");
   if (!body) return;
+  const shown = teamFormState() || {
+    path: team.path || "",
+    user: team.user || "",
+    memberName: team.user || "",
+  };
   const ready = String(team.path || "").trim() && String(team.user || "").trim();
+  const view = el("div", "team-form-view");
+  view.append(renderTeam(shown));
+  if (ready) view.append(teamMemberPicker());
+  view.append(teamSaveRow());
+  body.replaceChildren(view);
   if (!ready) {
-    body.replaceChildren(el("p", "hint", "Set a team folder and your name in Settings. This tab then compares this app's agents and repositories with the team folder."));
     paintShareBadge(false, false);
+    ensureTeamListed(String(shown.path || "").trim() === String(team.path || "").trim() ? team.path : "");
     return;
   }
-  body.replaceChildren();
   body.append(el("p", "hint", "Copy agents or repositories between this app and the team folder. An arrow opens a list so you can choose what to include. Your own folder can go both ways. Another member's folder only copies into this app."));
-  const picker = el("div", "team-share");
-  const title = el("div", "team-share-title");
-  title.append(el("h3", "", "Member"));
-  picker.append(title);
-  const note = el("p", "hint", "Loading members…");
-  note.id = "agent-member-note";
-  picker.append(note);
-  const select = el("select");
-  select.id = "agent-member";
-  select.setAttribute("aria-label", "Member");
-  select.disabled = true;
-  const waiting = el("option", "", "Loading members…");
-  waiting.value = "";
-  select.append(waiting);
-  picker.append(select);
-  body.append(picker);
   body.append(renderCompare(
     "user-compare",
     "This app and " + (team.user || "your folder"),
@@ -254,6 +248,28 @@ function renderTeamPanel(data) {
   if (chosenMember(team) === String(team.user || "").trim()) memberCompare.hidden = true;
   body.append(memberCompare);
   loadAgentMembers(chosenMember(team));
+  ensureTeamListed(String(shown.path || "").trim() === String(team.path || "").trim() ? team.path : "");
+}
+
+function teamFormState() {
+  const pathInput = document.querySelector("#team-path");
+  if (!pathInput || !pathInput.isConnected) return null;
+  const mode = document.querySelector("input[name='team-name-mode']:checked");
+  const member = document.querySelector("#team-member-name");
+  const typed = document.querySelector("#team-user");
+  const chosenExisting = mode && mode.value === "existing";
+  return {
+    path: pathInput.value,
+    user: chosenExisting ? (member ? member.value : "") : (typed ? typed.value : ""),
+    nameMode: mode ? mode.value : "",
+    memberName: member ? member.value : "",
+  };
+}
+
+function ensureTeamListed(path) {
+  const value = String(path || "").trim();
+  if (!value || value === teamListedPath || value === teamStageRequested) return;
+  stageTeamPath(value).catch((error) => banner(error.message, true));
 }
 
 function renderCompare(id, title, push, description) {
@@ -545,14 +561,13 @@ async function confirmDeleteRepo() {
 
 function renderConfig(data) {
   document.querySelector("#settings-hint").textContent =
-    "Press Save to write Workspace, Agent Orchestration, Generate text, and Team folder to " + data.setupFile + ". MCP credentials are saved in mcp.yaml beside that file. Tokens stay there and are not written into the setup file agents read. Tools are saved in tools.yaml beside that file. Appearance applies immediately and stays on this computer. Close discards other unsaved changes.";
+    "Press Save to write Workspace, Agent Orchestration, and Generate text to " + data.setupFile + ". MCP credentials are saved in mcp.yaml beside that file. Tokens stay there and are not written into the setup file agents read. Tools are saved in tools.yaml beside that file. Appearance applies immediately and stays on this computer. The team folder is saved from Team Sharing. Close discards other unsaved changes.";
   const settings = el("div", "setup-row");
   settings.append(renderSetupMode());
   settings.append(renderAppearance());
   settings.append(field("Workspace", "text", "workspace-id", data.workspaceId));
   settings.append(renderOrchestration(data));
   settings.append(renderGenerate(data));
-  settings.append(renderTeam(data.teamFolder || {}));
   settings.append(renderGuardrails(data.guardrails !== false));
   settings.append(renderMCP(data.atlassian || {}));
   settings.append(renderTools(data.toolChoices || []));
@@ -1113,12 +1128,12 @@ function renderTeam(team) {
   pathInput.autocomplete = "off";
   pathInput.placeholder = "/path/to/team";
   section.append(path);
-  const actions = el("div", "team-actions");
+  const browseRow = el("div", "team-actions");
   const browse = el("button", "", "Choose folder");
   browse.type = "button";
   browse.id = "team-browse";
-  actions.append(browse);
-  section.append(actions);
+  browseRow.append(browse);
+  section.append(browseRow);
   if (!teamPathReady(pathValue)) return section;
   const members = teamChoicesApply(pathValue) ? teamListedMembers : [];
   const typedName = (team.user || "").trim();
@@ -1201,6 +1216,35 @@ function renderTeam(team) {
   return section;
 }
 
+function teamMemberPicker() {
+  const picker = el("div", "team-share");
+  const title = el("div", "team-share-title");
+  title.append(el("h3", "", "Member"));
+  picker.append(title);
+  const note = el("p", "hint", "Loading members…");
+  note.id = "agent-member-note";
+  picker.append(note);
+  const select = el("select");
+  select.id = "agent-member";
+  select.setAttribute("aria-label", "Member");
+  select.disabled = true;
+  const waiting = el("option", "", "Loading members…");
+  waiting.value = "";
+  select.append(waiting);
+  picker.append(select);
+  return picker;
+}
+
+function teamSaveRow() {
+  const row = el("div", "team-form-save");
+  const save = el("button", "primary", "Save");
+  save.type = "button";
+  save.id = "team-save";
+  save.disabled = true;
+  row.append(save);
+  return row;
+}
+
 function mountTeam(team) {
   const typed = document.querySelector("#team-user");
   const pathInput = document.querySelector("#team-path");
@@ -1250,14 +1294,22 @@ async function browseTeamFolder() {
 
 async function stageTeamPath(path) {
   const token = ++teamStage;
-  const data = await api("/api/team/members?path=" + encodeURIComponent(path));
-  if (token !== teamStage || !document.querySelector("#settings-dialog").open) return;
+  const requested = String(path || "").trim();
+  teamStageRequested = requested;
+  let data;
+  try {
+    data = await api("/api/team/members?path=" + encodeURIComponent(path));
+  } catch (error) {
+    if (token === teamStage && teamStageRequested === requested) teamStageRequested = "";
+    throw error;
+  }
+  if (token !== teamStage || !document.querySelector("#team-path")) return;
   teamListedPath = data.path || path;
   teamListedMembers = data.members || [];
   mountTeam(savedTeamForMount({ path: teamListedPath }));
   syncTeamName();
   const pathInput = document.querySelector("#team-path");
-  if (document.activeElement !== pathInput) {
+  if (state.tab === "team" && document.activeElement !== pathInput) {
     if (teamNameMode() === "existing") {
       const member = document.querySelector("#team-member-name");
       if (member && !member.value) member.focus();
@@ -1273,6 +1325,7 @@ function cancelTeamStage() {
   teamStage += 1;
   teamListedPath = "";
   teamListedMembers = [];
+  teamStageRequested = "";
 }
 
 async function loadAgentMembers(selectedName) {
@@ -1633,13 +1686,7 @@ function configDirty() {
   const tool = document.querySelector("#generate-tool");
   const model = document.querySelector("#generate-model");
   if (!workspace || !orchestrator || !tool || !model) return false;
-  const savedTeam = state.data.teamFolder || {};
-  const teamPath = document.querySelector("#team-path");
-  const teamUser = document.querySelector("#team-user");
-  const teamChanged = !!teamPath && teamPath.value.trim() !== (savedTeam.path || "");
-  const userChanged = !!teamUser && currentTeamUser() !== (savedTeam.user || "");
-  return teamChanged || userChanged
-    || workspace.value !== (state.data.workspaceId || "")
+  return workspace.value !== (state.data.workspaceId || "")
     || orchestrator.value !== (state.data.orchestrator || "orca")
     || tool.value !== tool.dataset.saved
     || model.value !== model.dataset.saved
@@ -1652,6 +1699,21 @@ function syncSave() {
   const config = document.querySelector("#settings-save");
   if (repos) repos.parentElement.hidden = !reposDirty();
   if (config && !config.classList.contains("busy")) config.disabled = !configDirty();
+  syncTeamSave();
+}
+
+function teamDirty() {
+  if (!state.data) return false;
+  const pathInput = document.querySelector("#team-path");
+  if (!pathInput) return false;
+  const saved = state.data.teamFolder || {};
+  return pathInput.value.trim() !== (saved.path || "") || currentTeamUser() !== (saved.user || "");
+}
+
+function syncTeamSave() {
+  const button = document.querySelector("#team-save");
+  if (!button || button.classList.contains("busy")) return;
+  button.disabled = !teamDirty();
 }
 
 function paintGenerateIcons() {
@@ -4815,15 +4877,6 @@ function validateSettingsForm() {
     focusEl = workspace;
   }
 
-  const teamPathInput = document.querySelector("#team-path");
-  const teamPath = teamPathInput ? teamPathInput.value.trim() : "";
-  if (teamPath && !currentTeamUser()) {
-    syncTeamName();
-    ok = false;
-    const choosingExisting = teamNameMode() === "existing";
-    focusEl = focusEl || document.querySelector(choosingExisting ? "#team-member-name" : "#team-user");
-  }
-
   if (mcpPressed("#mcp-atlassian")) {
     const saved = (state.data && state.data.atlassian) || {};
     const jiraOn = mcpPressed("#mcp-jira");
@@ -4892,87 +4945,80 @@ function validateSettingsForm() {
 
 async function saveSettings() {
   const button = document.querySelector("#settings-save");
-  let teamPath = document.querySelector("#team-path").value.trim();
-  if (teamPath && teamPath !== teamListedPath) {
-    button.disabled = true;
-    button.classList.add("busy");
-    try {
-      await stageTeamPath(teamPath);
-    } catch (error) {
-      banner(error.message, true);
-      button.classList.remove("busy");
-      syncSave();
-      return;
-    }
-    button.classList.remove("busy");
-    syncSave();
-    const pathInput = document.querySelector("#team-path");
-    teamPath = pathInput ? pathInput.value.trim() : "";
-  }
   if (!validateSettingsForm()) {
     syncSave();
     return;
   }
-  const choosingExisting = teamNameMode() === "existing";
-  const teamUser = currentTeamUser();
-  const savedTeam = (state.data && state.data.teamFolder) || {};
   const payload = collect();
   const selected = document.querySelector("[data-tab][aria-selected='true']");
   const tab = (selected && selected.dataset.tab) || "tasks";
-  const pathChanged = teamPath !== (savedTeam.path || "");
-  const userChanged = teamUser !== (savedTeam.user || "");
   button.disabled = true;
   button.classList.add("busy");
-  let data;
   try {
-    if (teamPath && teamPath !== (savedTeam.path || "")) {
-      await api("/api/team/members?path=" + encodeURIComponent(teamPath));
-    }
-    data = await api("/api/setup", {
+    const data = await api("/api/setup", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    button.classList.remove("busy");
+    render(data);
+    showTab(tab);
+    banner("Saved " + data.setupFile + ".");
+    const settings = document.querySelector("#settings-dialog");
+    if (settings && settings.open) settings.close();
   } catch (error) {
     banner(error.message, true);
     button.classList.remove("busy");
     syncSave();
-    return;
   }
+}
+
+async function saveTeamFolder() {
+  const button = document.querySelector("#team-save");
+  if (!button) return;
+  const pathInput = document.querySelector("#team-path");
+  let teamPath = pathInput ? pathInput.value.trim() : "";
+  button.disabled = true;
+  button.classList.add("busy");
   try {
-    if (pathChanged || userChanged) {
-      const teamBody = { path: teamPath, user: teamPath ? teamUser : "" };
-      if (choosingExisting && teamUser) teamBody.useExisting = true;
-      const next = await putTeam(teamBody);
-      if (next && next.rename) {
-        button.classList.remove("busy");
-        const typed = document.querySelector("input[name='team-name-mode'][value='new']");
-        if (typed) typed.checked = true;
-        syncTeamName();
-        syncSave();
-        const user = document.querySelector("#team-user");
-        if (user) {
-          user.focus();
-          user.select();
-        }
-        return;
-      }
-      if (!next) throw new Error("Team folder was not saved.");
-      data = next;
+    if (teamPath && teamPath !== teamListedPath) {
+      await stageTeamPath(teamPath);
+      const again = document.querySelector("#team-path");
+      teamPath = again ? again.value.trim() : "";
     }
+    if (teamPath && !currentTeamUser()) {
+      syncTeamName();
+      const focusEl = document.querySelector(teamNameMode() === "existing" ? "#team-member-name" : "#team-user");
+      if (focusEl) focusEl.focus();
+      return;
+    }
+    const savedTeam = (state.data && state.data.teamFolder) || {};
+    const teamUser = currentTeamUser();
+    if (teamPath === (savedTeam.path || "") && teamUser === (savedTeam.user || "")) return;
+    const teamBody = { path: teamPath, user: teamPath ? teamUser : "" };
+    if (teamNameMode() === "existing" && teamUser) teamBody.useExisting = true;
+    const next = await putTeam(teamBody);
+    if (next && next.rename) {
+      const typed = document.querySelector("input[name='team-name-mode'][value='new']");
+      if (typed) typed.checked = true;
+      syncTeamName();
+      const user = document.querySelector("#team-user");
+      if (user) {
+        user.focus();
+        user.select();
+      }
+      return;
+    }
+    if (!next) return;
+    render(next);
+    showTab("team");
+    banner("Saved the team folder.");
   } catch (error) {
-    button.classList.remove("busy");
-    render(data);
-    showTab(tab);
     banner(error.message, true);
-    return;
+  } finally {
+    if (button.isConnected) button.classList.remove("busy");
+    syncTeamSave();
   }
-  button.classList.remove("busy");
-  render(data);
-  showTab(tab);
-  banner("Saved " + data.setupFile + ".");
-  const settings = document.querySelector("#settings-dialog");
-  if (settings && settings.open) settings.close();
 }
 
 async function putTeam(body) {
@@ -8110,16 +8156,11 @@ async function cloneRepo() {
   }
 }
 
-document.querySelector("#settings-fields").addEventListener("click", (event) => {
-  if (event.target.closest("#team-browse")) browseTeamFolder();
-});
 document.querySelector("#open-settings").addEventListener("click", () => {
   if (!state.data) return;
   renderConfig(state.data);
   syncSave();
   document.querySelector("#settings-dialog").showModal();
-  const teamPath = ((state.data.teamFolder || {}).path || "").trim();
-  if (teamPath) stageTeamPath(teamPath).catch((error) => banner(error.message, true));
 });
 document.querySelector("#settings-close").addEventListener("click", () => {
   document.querySelector("#settings-dialog").close();
@@ -8128,9 +8169,6 @@ document.querySelector("#settings-save").addEventListener("click", () => {
   saveSettings();
 });
 document.querySelector("#settings-dialog").addEventListener("close", () => {
-  teamStage += 1;
-  teamListedPath = "";
-  teamListedMembers = [];
   if (!state.data) return;
   renderConfig(state.data);
   syncSave();
@@ -8347,6 +8385,14 @@ document.querySelector("#launch-repo").addEventListener("change", () => {
 });
 
 document.querySelector("#panel-team").addEventListener("click", (event) => {
+  if (event.target.closest("#team-browse")) {
+    browseTeamFolder();
+    return;
+  }
+  if (event.target.closest("#team-save")) {
+    saveTeamFolder();
+    return;
+  }
   const diff = event.target.closest("[data-agent-diff]");
   if (diff) {
     openAgentDiff(diff.dataset.agentDiff, diff.dataset.folder, diff.dataset.part).catch((error) => banner(error.message, true));
