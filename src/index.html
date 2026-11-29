@@ -28,10 +28,12 @@
   </header>
   <div class="section-bar">
     <nav class="tabs" aria-label="Sections">
-      <button type="button" data-tab="tasks" aria-selected="true">Tasks</button>
-      <button type="button" data-tab="agents" aria-selected="false">Agents</button>
-      <button type="button" data-tab="repos" aria-selected="false" disabled>Repositories</button>
-      <button type="button" data-tab="workflow" aria-selected="false" disabled>Topology</button>
+      <button type="button" data-tab="tasks" aria-selected="true" disabled>Tasks</button>
+      <button type="button" data-tab="team" class="tab-with-badge" aria-selected="false" disabled>Team Sharing<span id="team-tab-badge" class="badge wait tab-corner" hidden>Not matched</span></button>
+      <button type="button" data-tab="templates" aria-selected="false" disabled>Templates</button>
+      <button type="button" data-tab="agents" data-advanced hidden aria-selected="false" disabled>Agents</button>
+      <button type="button" data-tab="repos" data-advanced hidden aria-selected="false" disabled>Repositories</button>
+      <button type="button" data-tab="workflow" data-advanced hidden aria-selected="false" disabled>Topology</button>
     </nav>
   </div>
   </div>
@@ -43,6 +45,24 @@
         Loading tasks…
       </p>
     </section>
+    <section id="panel-team" hidden>
+      <div id="team-share-bar">
+        <h2 id="team-share-title">Team Sharing</h2>
+      </div>
+      <div id="team-share-body"></div>
+    </section>
+    <dialog id="team-share-diff-dialog">
+      <form method="dialog">
+        <div class="reader-bar">
+          <h2 id="team-share-diff-title">Agent</h2>
+        </div>
+        <div id="team-share-diff-grid" class="compare-grid"></div>
+        <div class="actions">
+          <button type="submit" value="cancel">Close</button>
+        </div>
+      </form>
+    </dialog>
+    <section id="panel-templates" hidden></section>
     <section id="panel-agents" hidden>
       <p class="loading" role="status">
         <span class="spinner" aria-hidden="true"></span>
@@ -282,10 +302,10 @@
           <input id="clone-url" type="text" placeholder="https://github.com/org/repo.git" autocomplete="off" spellcheck="false">
         </label>
         <label class="field">
-          <span>Folder</span>
+          <span>Folder on git</span>
           <input id="clone-sparse" type="text" placeholder="product/requirements" autocomplete="off" spellcheck="false">
         </label>
-        <p class="hint">Leave Folder empty to clone the whole repository. A path checks out only that folder, plus files at the repository root. Other folders stay on the remote. Commit, push, and pull use this checkout.</p>
+        <p class="hint">Leave Folder on git empty to clone the whole repository. A path checks out only that folder, plus files at the repository root. Other folders stay on the remote. Commit, push, and pull use this checkout.</p>
       </div>
       <p id="clone-error" class="result error" hidden></p>
       <div class="actions">
@@ -331,26 +351,6 @@
         <button type="button" id="team-repo-continue" class="primary">Continue</button>
       </div>
     </form>
-  </dialog>
-  <dialog id="team-share-dialog">
-    <div id="team-share-bar" class="reader-bar">
-      <h2>Team Sharing</h2>
-    </div>
-    <div id="team-share-diff-bar" class="reader-bar generate-bar" hidden>
-      <button type="button" id="team-share-back" class="icon-button" aria-label="Back">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
-        </svg>
-      </button>
-      <h2 id="team-share-diff-title">Agent</h2>
-    </div>
-    <div id="team-share-body" class="dialog-body"></div>
-    <div id="team-share-diff" class="dialog-body" hidden>
-      <div id="team-share-diff-grid" class="compare-grid"></div>
-    </div>
-    <div class="actions">
-      <button type="button" id="team-share-close">Close</button>
-    </div>
   </dialog>
   <dialog id="team-member-dialog">
     <form method="dialog">
@@ -499,6 +499,20 @@
         </span>
         <button type="submit" value="cancel">Cancel</button>
         <button type="submit" id="agent-save" class="primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="template-dialog">
+    <form method="dialog" id="template-form">
+      <div class="dialog-body">
+        <h2 id="template-dialog-title">Set up template</h2>
+        <p id="template-dialog-hint" class="hint"></p>
+        <div id="template-dialog-fields"></div>
+      </div>
+      <p id="template-dialog-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="submit" value="cancel">Cancel</button>
+        <button type="submit" id="template-apply" class="primary" value="apply">Set up</button>
       </div>
     </form>
   </dialog>

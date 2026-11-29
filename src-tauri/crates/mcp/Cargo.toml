@@ -12,8 +12,8 @@ ureq.workspace = true
 url.workspace = true
 regex.workspace = true
 base64 = "0.22"
-kiki-util = { path = "../util" }
-kiki-aitool = { path = "../aitool" }
+kiki-util.workspace = true
+kiki-aitool.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

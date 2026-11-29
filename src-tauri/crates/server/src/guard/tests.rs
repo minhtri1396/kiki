@@ -17,6 +17,7 @@ fn new_guard_test_server() -> (Server, tempfile::TempDir) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().to_string_lossy().into_owned();
     let db = store::open(&format!("{root}/kiki.yaml")).unwrap();
+    crate::test_repos::seed_builtin_repos(&db);
     let home = format!("{root}/home");
     let srv = Server::builder(
         root.clone(),
@@ -76,8 +77,8 @@ fn use_repo_folder(app: &Server, kind: &str) -> String {
 
 fn agent_files(app: &Server) -> (String, Vec<agentfile::File>) {
     app.store.ensure_layout(&app.root).unwrap();
-    ensure_agent_files(&app.root).unwrap();
-    let dir = agentfile::resolve(&app.root, "").unwrap();
+    let dir = ensure_agent_files(&app.root).unwrap();
+    agentfile::install_missing(&dir, "cursor").unwrap();
     let files = agentfile::list(&dir).unwrap();
     (dir, files)
 }

@@ -41,6 +41,7 @@ fn team_test_server(picker: FolderPicker) -> TestApp {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let db = store::open(root.join("kiki.yaml").to_str().unwrap()).unwrap();
+    crate::test_repos::seed_builtin_repos(&db);
     let srv = Server::builder(
         root.to_str().unwrap(),
         Arc::new(db),

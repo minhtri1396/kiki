@@ -15,25 +15,40 @@ use crate::normalize::known_tool;
 use crate::parse::Header;
 use crate::serialize;
 
-/// Creates the agent folder when it is missing. The first time that
-/// folder has no agent markdown, it writes one file per embedded agent inside
-/// a category folder. A later run leaves those files as they are, and moves a
-/// top-level `<id>.md` into its category folder.
-pub fn ensure(dir: &str, default_tool: &str) -> Result<()> {
+/// Creates the agent folder when it is missing, and moves a top-level `<id>.md`
+/// into its category folder. It does not write the embedded catalog. A template
+/// does that with [`install_missing`].
+pub fn ensure(dir: &str, _default_tool: &str) -> Result<()> {
     let dir = dir.trim();
     if dir.is_empty() || !is_abs(dir) {
         return Err(anyhow!("agent path is not set"));
     }
     mkdir_all(dir)?;
     if !has_agent_markdown(dir)? {
-        let (tool, model) = default_tool_model(default_tool);
-        for agent in agentdef::CATALOG.iter() {
-            write_new(&category_path(dir, agent), agent, &tool, &model)?;
-        }
         return Ok(());
     }
     for agent in agentdef::CATALOG.iter() {
         adopt_flat_file(dir, agent)?;
+    }
+    Ok(())
+}
+
+/// Writes each embedded agent that does not already have a file.
+/// An agent file that is already there is left as it is, including one the user edited.
+pub fn install_missing(dir: &str, default_tool: &str) -> Result<()> {
+    let dir = dir.trim();
+    if dir.is_empty() || !is_abs(dir) {
+        return Err(anyhow!("agent path is not set"));
+    }
+    mkdir_all(dir)?;
+    let (tool, model) = default_tool_model(default_tool);
+    for agent in agentdef::CATALOG.iter() {
+        let path = category_path(dir, agent);
+        match fs::metadata(&path) {
+            Ok(_) => {}
+            Err(err) if not_exist(&err) => write_new(&path, agent, &tool, &model)?,
+            Err(err) => return Err(path_err("stat", &path, &err)),
+        }
     }
     Ok(())
 }

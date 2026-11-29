@@ -54,6 +54,20 @@ impl Store {
         Ok(read_doc(&self.path)?.team_folder)
     }
 
+    /// The built-in template the user applied. Empty until one is applied.
+    pub fn template_id(&self) -> Result<String> {
+        let _guard = self.lock();
+        Ok(read_doc(&self.path)?.template)
+    }
+
+    /// Records the template the user applied. The rest of the setup stays as it is.
+    pub fn save_template(&self, id: &str) -> Result<()> {
+        let _guard = self.lock();
+        let mut doc = read_doc(&self.path)?;
+        doc.template = id.trim().to_string();
+        write_doc(&self.path, &doc)
+    }
+
     /// SaveTeamFolder stores the team folder without changing the rest of the setup.
     pub fn save_team_folder(&self, cfg: &TeamFolder) -> Result<()> {
         let _guard = self.lock();

@@ -8,8 +8,8 @@ rust-version.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-kiki-util = { path = "../util" }
-kiki-toolchain = { path = "../toolchain" }
+kiki-util.workspace = true
+kiki-toolchain.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -15,7 +15,7 @@ fn new_id_joins_snake_case_category_and_name() {
 fn create_writes_a_new_file_and_rejects_a_taken_id() {
     let td = tmp();
     let dir = agents_dir(&td);
-    ensure(&dir, "cursor").unwrap();
+    install_missing(&dir, "cursor").unwrap();
     let current = find_ok(&dir, "backend_runner");
     let mut next = current.clone();
     next.id = "support_runner".into();
@@ -37,7 +37,7 @@ fn create_writes_a_new_file_and_rejects_a_taken_id() {
 fn delete_removes_the_file_and_collaborators() {
     let td = tmp();
     let dir = agents_dir(&td);
-    ensure(&dir, "cursor").unwrap();
+    install_missing(&dir, "cursor").unwrap();
     let before = find_ok(&dir, "requirement_document");
     assert!(before.works_with.iter().any(|peer| peer.id == "requirement_designer"));
     delete(&dir, "requirement_designer").unwrap();
@@ -52,7 +52,7 @@ fn delete_removes_the_file_and_collaborators() {
 fn delete_removes_an_empty_category_folder() {
     let td = tmp();
     let dir = agents_dir(&td);
-    ensure(&dir, "cursor").unwrap();
+    install_missing(&dir, "cursor").unwrap();
     let current = find_ok(&dir, "backend_runner");
     let mut next = current.clone();
     next.id = "support_runner".into();

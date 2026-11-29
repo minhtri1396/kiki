@@ -14,21 +14,21 @@ regex.workspace = true
 serde_yaml.workspace = true
 hex.workspace = true
 sha2.workspace = true
-kiki-util = { path = "../util" }
-kiki-aitool = { path = "../aitool" }
-kiki-yaml = { path = "../yaml" }
-kiki-agentdef = { path = "../agentdef" }
-kiki-agentfile = { path = "../agentfile" }
-kiki-console = { path = "../console" }
-kiki-gitignore = { path = "../gitignore" }
-kiki-guard = { path = "../guard" }
-kiki-jobs = { path = "../jobs" }
-kiki-mcp = { path = "../mcp" }
-kiki-orca = { path = "../orca" }
-kiki-store = { path = "../store" }
-kiki-teamfolder = { path = "../teamfolder" }
-kiki-toolchain = { path = "../toolchain" }
-kiki-tools = { path = "../tools" }
+kiki-util.workspace = true
+kiki-aitool.workspace = true
+kiki-yaml.workspace = true
+kiki-agentdef.workspace = true
+kiki-agentfile.workspace = true
+kiki-console.workspace = true
+kiki-gitignore.workspace = true
+kiki-guard.workspace = true
+kiki-jobs.workspace = true
+kiki-mcp.workspace = true
+kiki-orca.workspace = true
+kiki-store.workspace = true
+kiki-teamfolder.workspace = true
+kiki-toolchain.workspace = true
+kiki-tools.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]

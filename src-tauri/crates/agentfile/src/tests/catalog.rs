@@ -23,10 +23,22 @@ fn resolve_rejects_relative_path() {
 }
 
 #[test]
-fn ensure_creates_folder_and_agent_files() {
+fn ensure_creates_the_folder_and_writes_no_agents() {
     let td = tmp();
     let dir = s(&td.path().join("agents"));
     ensure(&dir, "cursor").unwrap();
+    assert!(Path::new(&dir).is_dir());
+    assert!(
+        !Path::new(&dir).join("requirement").exists(),
+        "ensure wrote catalog agents into an empty folder"
+    );
+}
+
+#[test]
+fn install_missing_writes_one_file_per_catalog_agent() {
+    let td = tmp();
+    let dir = s(&td.path().join("agents"));
+    install_missing(&dir, "cursor").unwrap();
     let raw = fs::read_to_string(Path::new(&dir).join("requirement").join("requirement_document.md")).unwrap();
     let text = raw.as_str();
     for want in [
@@ -145,6 +157,22 @@ fn ensure_creates_folder_and_agent_files() {
         front.contains("ai_tool: cursor\n") && front.contains("model: auto\n"),
         "designer did not use the default tool and model:\n{front}"
     );
+}
+
+#[test]
+fn install_missing_fills_gaps_and_leaves_an_edited_file() {
+    let td = tmp();
+    let dir = agents_dir(&td);
+    install_missing(&dir, "cursor").unwrap();
+    let kept = Path::new(&dir).join("requirement").join("requirement_document.md");
+    let original = fs::read_to_string(&kept).unwrap();
+    fs::write(&kept, original.replace("Document Writer", "Kept Writer")).unwrap();
+    let runner = Path::new(&dir).join("backend").join("backend_runner.md");
+    fs::remove_file(&runner).unwrap();
+    install_missing(&dir, "cursor").unwrap();
+    let text = fs::read_to_string(&kept).unwrap();
+    assert!(text.contains("Kept Writer"), "an edited agent was rewritten:\n{text}");
+    assert!(runner.is_file(), "the missing catalog agent was not created");
 }
 
 #[test]

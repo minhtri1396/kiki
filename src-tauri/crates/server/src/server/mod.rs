@@ -138,15 +138,15 @@ impl Server {
         agentfile::resolve(&self.root, "")
     }
 
-    /// Creates the agent folder and any missing agent file.
+    /// Creates the agent folder. A template writes the agent files.
     pub(crate) fn sync_agent_files(&self) -> Result<()> {
         ensure_agent_files(&self.root)?;
         Ok(())
     }
 }
 
-/// Creates the agent folder and any missing agent markdown files.
-/// The first time that folder is empty, each new file starts on cursor. After that, each agent keeps its own AI tool.
+/// Creates the agent folder and moves a flat `<id>.md` into its category folder.
+/// Applying a template writes the agent files.
 pub fn ensure_agent_files(root: &str) -> Result<String> {
     let dir = agentfile::resolve(root, "")?;
     agentfile::ensure(&dir, "cursor")?;

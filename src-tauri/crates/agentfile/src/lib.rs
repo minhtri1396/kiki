@@ -13,7 +13,7 @@ mod normalize;
 mod parse;
 mod serialize;
 
-pub use catalog::ensure;
+pub use catalog::{ensure, install_missing};
 pub use folder::{create, delete, find, forget_repos, list, replace_repos, resolve, save, Replacements};
 pub use model::{
     check_handoffs, is_exists, is_not_found, Collaborator, ErrExists, ErrNotFound, File, Handoff, Repository, Use,

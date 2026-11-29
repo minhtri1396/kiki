@@ -84,10 +84,10 @@ fn pin_agents(root: &str) -> Result<()> {
 }
 
 fn adopt_agents(from: &str, to: &str) -> Result<()> {
-    // Cleaning an empty path gives ".", so an empty setting reaches the checks below as ".".
+    // `clean("")` is ".". That names the process working directory, not an agent folder.
     let from = clean(from.trim());
     let to = clean(to);
-    if from.is_empty() || from == to {
+    if from.is_empty() || from == "." || from == to {
         return Ok(());
     }
     let info = match fs::metadata(&from) {

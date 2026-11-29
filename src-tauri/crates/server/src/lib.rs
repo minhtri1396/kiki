@@ -15,9 +15,12 @@ mod runs;
 mod server;
 mod tasks;
 mod team;
+mod templates;
 
 #[cfg(test)]
 mod core_test;
+#[cfg(test)]
+mod test_repos;
 
 pub use controller::Controller;
 pub use server::*;

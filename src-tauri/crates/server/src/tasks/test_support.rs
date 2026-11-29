@@ -12,7 +12,8 @@ use serde::Deserialize;
 use crate::http::Request;
 use crate::{Server, ServerBuilder};
 
-/// A server over a temp folder with the default agent files. The temp folder lives as long as the returned guard.
+/// A server over a temp folder with the catalog agents and the four built-in repositories.
+/// The temp folder lives as long as the returned guard.
 pub(crate) fn new_task_test_server() -> (Server, tempfile::TempDir) {
     task_test_server(|builder| builder)
 }
@@ -22,8 +23,9 @@ pub(crate) fn task_test_server(adjust: impl FnOnce(ServerBuilder) -> ServerBuild
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().to_string_lossy().into_owned();
     let db = store::open(&format!("{root}/.kiki/kiki.yaml")).unwrap();
+    crate::test_repos::seed_builtin_repos(&db);
     let dir = agentfile::resolve(&root, "").unwrap();
-    agentfile::ensure(&dir, "cursor").unwrap();
+    agentfile::install_missing(&dir, "cursor").unwrap();
     let home = format!("{root}/home");
     let builder = Server::builder(root, Arc::new(db), orca::Client::default(), Arc::new(Manager::new())).mcp_home(home);
     (adjust(builder).build(), tmp)

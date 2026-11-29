@@ -1,4 +1,4 @@
-const state = { data: null, agentId: null, editingAgentId: "", creatingAgent: false, setupBusy: new Set(), pendingRepoIndex: null, checkingIndexes: new Set(), tab: "tasks", taskView: "board", indexChoice: {}, taskId: "", taskQuery: "", taskDoneFrom: "", taskDoneTo: "" };
+const state = { data: null, templateList: [], agentId: null, editingAgentId: "", creatingAgent: false, setupBusy: new Set(), pendingRepoIndex: null, checkingIndexes: new Set(), tab: "tasks", taskView: "board", indexChoice: {}, taskId: "", taskQuery: "", taskDoneFrom: "", taskDoneTo: "" };
 let pageScrollLock = null;
 
 function lockPageScroll() {
@@ -200,6 +200,7 @@ function render(data) {
   document.querySelector("#root-path").textContent = data.root;
   unlockNavigation();
   renderAgents(data);
+  renderTeamPanel(data);
   renderRepos(data);
   renderConfig(data);
   renderWorkflow(data);
@@ -209,23 +210,17 @@ function render(data) {
   paintGenerateIcons();
 }
 
-function renderAgentSource(team) {
-  showTeamShareList();
-  const card = el("button", "team-share-card");
-  card.type = "button";
-  card.dataset.openTeamShare = "true";
-  const copy = el("div", "team-share-copy");
-  const heading = el("h2", "", memberInUseTitle(team.member));
-  heading.id = "team-share-title";
-  copy.append(heading);
-  copy.append(el("p", "hint", "Share this app's agents and repositories with the team. The team folder keeps a folder of each for you and for each member."));
-  const badge = el("span", "badge", "");
-  badge.id = "team-share-badge";
-  badge.hidden = true;
-  card.append(copy, badge);
-
+function renderTeamPanel(data) {
+  const team = data.teamFolder || {};
+  paintMemberInUse(team.member || "");
   const body = document.querySelector("#team-share-body");
-  if (!body) return card;
+  if (!body) return;
+  const ready = String(team.path || "").trim() && String(team.user || "").trim();
+  if (!ready) {
+    body.replaceChildren(el("p", "hint", "Set a team folder and your name in Settings. This tab then compares this app's agents and repositories with the team folder."));
+    paintShareBadge(false, false);
+    return;
+  }
   body.replaceChildren();
   body.append(el("p", "hint", "Copy agents or repositories between this app and the team folder. An arrow opens a list so you can choose what to include. Your own folder can go both ways. Another member's folder only copies into this app."));
   const picker = el("div", "team-share");
@@ -258,7 +253,7 @@ function renderAgentSource(team) {
   );
   if (chosenMember(team) === String(team.user || "").trim()) memberCompare.hidden = true;
   body.append(memberCompare);
-  return card;
+  loadAgentMembers(chosenMember(team));
 }
 
 function renderCompare(id, title, push, description) {
@@ -338,10 +333,8 @@ function renderAgents(data) {
   add.id = "agent-new";
   head.append(add);
   panel.append(head);
-  const team = data.teamFolder || {};
-  if (String(team.path || "").trim() && String(team.user || "").trim()) {
-    panel.append(renderAgentSource(team));
-    loadAgentMembers(chosenMember(team));
+  if (!(data.agents || []).length) {
+    panel.append(el("p", "hint", "No agents yet. Choose a template to create them."));
   }
   for (const group of groups(data.agents)) {
     const section = el("section", "group");
@@ -413,6 +406,9 @@ function renderRepos(data) {
     return index === -1 ? repoKinds.length : index;
   };
   const repos = data.repos.slice().sort((a, b) => rank(a.kind) - rank(b.kind));
+  if (!repos.length) {
+    grid.append(el("p", "hint", "No repositories yet. Choose a template to create them."));
+  }
   for (const repo of repos) {
     const card = el("article", "card");
     const head = el("div", "repo-head");
@@ -551,6 +547,7 @@ function renderConfig(data) {
   document.querySelector("#settings-hint").textContent =
     "Press Save to write Workspace, Agent Orchestration, Generate text, and Team folder to " + data.setupFile + ". MCP credentials are saved in mcp.yaml beside that file. Tokens stay there and are not written into the setup file agents read. Tools are saved in tools.yaml beside that file. Appearance applies immediately and stays on this computer. Close discards other unsaved changes.";
   const settings = el("div", "setup-row");
+  settings.append(renderSetupMode());
   settings.append(renderAppearance());
   settings.append(field("Workspace", "text", "workspace-id", data.workspaceId));
   settings.append(renderOrchestration(data));
@@ -560,6 +557,25 @@ function renderConfig(data) {
   settings.append(renderMCP(data.atlassian || {}));
   settings.append(renderTools(data.toolChoices || []));
   document.querySelector("#settings-fields").replaceChildren(settings);
+}
+
+function renderSetupMode() {
+  const section = el("section", "setup-mode-field");
+  const wrap = el("label", "field");
+  wrap.append(el("span", "", "Usage"));
+  const select = el("select");
+  select.id = "setup-mode";
+  const current = savedSetupMode();
+  for (const [id, label] of [["normal", "Normal"], ["advanced", "Advanced"]]) {
+    const option = el("option", "", label);
+    option.value = id;
+    if (id === current) option.selected = true;
+    select.append(option);
+  }
+  wrap.append(select);
+  wrap.append(el("p", "hint", "Advanced shows Agents, Repositories, and Topology. This choice applies immediately and stays on this computer."));
+  section.append(wrap);
+  return section;
 }
 
 function renderAppearance() {
@@ -1527,12 +1543,9 @@ function paintTeamShare() {
 }
 
 function paintShareBadge(matched, ready) {
-  const badge = document.querySelector("#team-share-badge");
+  const badge = document.querySelector("#team-tab-badge");
   if (!badge) return;
-  badge.hidden = !ready;
-  if (!ready) return;
-  badge.className = "badge " + (matched ? "ok" : "wait");
-  badge.textContent = matched ? "Matches" : "Not matched";
+  badge.hidden = !(ready && !matched);
 }
 
 function saveButton() {
@@ -1785,19 +1798,6 @@ function showSideBySideDiff(lines, options) {
   renderCompareRows(rows, grid, titles);
 }
 
-function showTeamShareList() {
-  const dialog = document.querySelector("#team-share-dialog");
-  if (dialog) dialog.classList.remove("diffing");
-  const bar = document.querySelector("#team-share-bar");
-  const diffBar = document.querySelector("#team-share-diff-bar");
-  const body = document.querySelector("#team-share-body");
-  const diff = document.querySelector("#team-share-diff");
-  if (bar) bar.hidden = false;
-  if (body) body.hidden = false;
-  if (diffBar) diffBar.hidden = true;
-  if (diff) diff.hidden = true;
-}
-
 async function openAgentDiff(id, folder, part) {
   const kind = part === "repos" ? "repos" : "agents";
   const data = await api("/api/team/diff?folder=" + encodeURIComponent(folder) + "&id=" + encodeURIComponent(id) + "&part=" + kind);
@@ -1807,11 +1807,8 @@ async function openAgentDiff(id, folder, part) {
     grid: document.querySelector("#team-share-diff-grid"),
     titles: ["This app", (data.folder || folder) + "'s " + noun],
   });
-  document.querySelector("#team-share-bar").hidden = true;
-  document.querySelector("#team-share-body").hidden = true;
-  document.querySelector("#team-share-diff-bar").hidden = false;
-  document.querySelector("#team-share-diff").hidden = false;
-  document.querySelector("#team-share-dialog").classList.add("diffing");
+  const dialog = document.querySelector("#team-share-diff-dialog");
+  if (!dialog.open) dialog.showModal();
 }
 
 function modelLabel(tool, id) {
@@ -3055,7 +3052,7 @@ function workflowAgentColumn(data, edges) {
   col.append(el("h2", "", "Agents"));
   const agents = data.agents || [];
   if (!agents.length) {
-    col.append(el("p", "hint", "No agents yet."));
+    col.append(el("p", "hint", "No agents yet. Choose a template to create them."));
     return col;
   }
   for (const group of groups(agents)) {
@@ -3784,28 +3781,285 @@ document.querySelector("#agent-topology").addEventListener("click", (event) => {
 });
 
 function unlockNavigation() {
-  for (const button of document.querySelectorAll("[data-tab='repos'], [data-tab='workflow'], #open-settings")) {
+  for (const button of document.querySelectorAll("[data-tab], #open-settings")) {
     button.disabled = false;
   }
 }
 
+const setupModeKey = "kiki-setup-mode";
+const advancedTabs = new Set(["agents", "repos", "workflow"]);
+
+function savedSetupMode() {
+  try {
+    return localStorage.getItem(setupModeKey) === "advanced" ? "advanced" : "normal";
+  } catch (error) {
+    return "normal";
+  }
+}
+
+function applySetupMode(mode) {
+  const advanced = mode === "advanced";
+  document.documentElement.dataset.setup = advanced ? "advanced" : "normal";
+  for (const button of document.querySelectorAll("[data-advanced]")) button.hidden = !advanced;
+  const select = document.querySelector("#setup-mode");
+  if (select) select.value = advanced ? "advanced" : "normal";
+  try {
+    localStorage.setItem(setupModeKey, advanced ? "advanced" : "normal");
+  } catch (error) {}
+  if (!advanced && advancedTabs.has(state.tab)) showTab("tasks");
+}
+
 function showTab(name) {
-  if (!state.data && name !== "agents" && name !== "tasks") return;
+  if (advancedTabs.has(name) && document.documentElement.dataset.setup !== "advanced") return;
+  if (!state.data) return;
   const enterRepos = name === "repos" && state.tab !== "repos";
   const enterWorkflow = name === "workflow" && state.tab !== "workflow";
-  const enterAgents = name === "agents" && state.tab !== "agents";
+  const enterTeam = name === "team" && state.tab !== "team";
+  const enterTemplates = name === "templates" && state.tab !== "templates";
   state.tab = name;
   for (const button of document.querySelectorAll("[data-tab]")) {
     button.setAttribute("aria-selected", button.dataset.tab === name ? "true" : "false");
   }
   document.querySelector("#panel-tasks").hidden = name !== "tasks";
+  document.querySelector("#panel-team").hidden = name !== "team";
   document.querySelector("#panel-agents").hidden = name !== "agents";
+  document.querySelector("#panel-templates").hidden = name !== "templates";
   document.querySelector("#panel-repos").hidden = name !== "repos";
   document.querySelector("#panel-workflow").hidden = name !== "workflow";
   if (enterRepos) checkIndexes();
-  if (enterAgents) refreshTeamShare();
+  if (enterTeam) refreshTeamShare();
+  if (enterTemplates) loadTemplates();
   if (name === "workflow") requestAnimationFrame(() => layoutWorkflow(pageWorkflow));
   if (enterWorkflow) refreshWorkflow();
+}
+
+async function loadTemplates() {
+  const panel = document.querySelector("#panel-templates");
+  if (!panel.childElementCount) panel.append(el("p", "hint", "Loading templates…"));
+  try {
+    const list = await api("/api/templates");
+    state.templateList = Array.isArray(list) ? list : [];
+    if (state.tab === "templates") renderTemplates(state.templateList);
+  } catch (error) {
+    if (state.tab === "templates") panel.replaceChildren(el("p", "hint", error.message));
+    banner(error.message, true);
+  }
+}
+
+function renderTemplates(list) {
+  const panel = document.querySelector("#panel-templates");
+  panel.replaceChildren();
+  panel.append(el("p", "hint", "A template creates the agents, repositories, indexes, MCP servers, and tools it lists. You choose each repository folder. An MCP token is asked for only when this computer does not have one saved yet."));
+  if (!list.length) {
+    panel.append(el("p", "hint", "No templates."));
+    return;
+  }
+  const cards = el("div", "cards");
+  for (const template of list) {
+    const card = el("article", "card");
+    const head = el("div", "card-head");
+    head.append(el("h3", "", template.name));
+    if (template.active) head.append(el("span", "badge ok", "In use"));
+    card.append(head);
+    card.append(el("p", "summary", template.summary || ""));
+    const repos = (template.repos || []).map((repo) => repo.title + " (" + indexLabel(repo.index) + ")").join(", ");
+    const tools = (template.tools || []).map((tool) => tool.name).join(", ");
+    const mcp = template.mcp && template.mcp.name ? template.mcp.name : "";
+    const bits = [((template.agents || []).length) + " agents", repos, mcp, tools].filter((part) => part);
+    card.append(el("p", "hint", bits.join(" · ")));
+    const use = el("button", "primary", "Use template");
+    use.type = "button";
+    use.dataset.useTemplate = template.id;
+    card.append(use);
+    cards.append(card);
+  }
+  panel.append(cards);
+}
+
+function openTemplate(id) {
+  const template = (state.templateList || []).find((item) => item.id === id);
+  if (!template) return;
+  const dialog = document.querySelector("#template-dialog");
+  dialog.dataset.id = id;
+  document.querySelector("#template-dialog-title").textContent = template.name;
+  document.querySelector("#template-dialog-hint").textContent =
+    "For each repository, set Folder path, and add a Git URL when that folder should be cloned. KIKI sets the index from the template.";
+  const fields = document.querySelector("#template-dialog-fields");
+  fields.replaceChildren();
+  const repos = el("section", "template-block");
+  repos.append(el("h3", "", "Repositories"));
+  for (const repo of template.repos || []) {
+    repos.append(templateRepoField(repo));
+  }
+  fields.append(repos);
+  const mcp = template.mcp || {};
+  const siteFields = [];
+  if (mcp.jira && !String(mcp.jiraUrl || "").trim()) siteFields.push(["jiraUrl", "Jira site URL"]);
+  if (mcp.confluence && !String(mcp.confluenceUrl || "").trim()) siteFields.push(["confluenceUrl", "Confluence site URL"]);
+  const needToken = mcp.id && mcp.tokenSet !== true;
+  const needEmail = mcp.id && (needToken || !String(mcp.username || "").trim());
+  if (needEmail || needToken || siteFields.length) {
+    const block = el("section", "template-block");
+    block.append(el("h3", "", mcp.name || "MCP"));
+    if (needEmail) block.append(field("Email", "text", "template-username", mcp.username || ""));
+    if (needToken) block.append(secretField("API token", "template-api-token", ""));
+    for (const [key, label] of siteFields) {
+      const wrap = field(label, "url", "template-" + key, "");
+      wrap.querySelector("input").dataset.templateMcp = key;
+      block.append(wrap);
+    }
+    fields.append(block);
+  } else if (mcp.name) {
+    fields.append(el("p", "hint", mcp.name + " is already set up on this computer. This template turns it on."));
+  }
+  const toolNames = (template.tools || []).map((tool) => tool.name).filter((name) => name);
+  if (toolNames.length) fields.append(el("p", "hint", "Tools turned on: " + toolNames.join(", ") + "."));
+  const error = document.querySelector("#template-dialog-error");
+  error.hidden = true;
+  error.textContent = "";
+  document.querySelector("#template-apply").disabled = false;
+  if (!dialog.open) dialog.showModal();
+}
+
+function templateCloneFolder(kind) {
+  const root = String((state.data && state.data.root) || "").replace(/\/+$/, "");
+  const name = kind === "document" ? "docs" : kind;
+  return root ? root + "/" + name : name;
+}
+
+function templateRepoField(repo) {
+  const block = el("div", "template-repo");
+  block.dataset.kind = repo.kind;
+  block.append(el("span", "template-repo-title", repo.title + " · " + indexLabel(repo.index)));
+
+  const path = el("label", "field");
+  path.append(el("span", "", "Folder path"));
+  const local = el("div", "repo-folder-row");
+  const input = el("input");
+  input.type = "text";
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.placeholder = "Full path of the folder";
+  input.value = repo.folder || "";
+  input.dataset.templateFolder = repo.kind;
+  input.setAttribute("aria-label", "Folder path for " + repo.title);
+  const browse = el("button", "", "Browse");
+  browse.type = "button";
+  browse.dataset.templateBrowse = repo.kind;
+  local.append(input, browse);
+  path.append(local);
+  block.append(path);
+
+  const url = field("Git URL", "text", "template-git-" + repo.kind, "");
+  const urlInput = url.querySelector("input");
+  urlInput.placeholder = "https://github.com/org/repo.git";
+  urlInput.spellcheck = false;
+  urlInput.autocomplete = "off";
+  urlInput.dataset.templateGitUrl = repo.kind;
+  const sparse = field("Folder on git", "text", "template-sparse-" + repo.kind, "");
+  const sparseInput = sparse.querySelector("input");
+  sparseInput.placeholder = "product/requirements";
+  sparseInput.spellcheck = false;
+  sparseInput.autocomplete = "off";
+  sparseInput.dataset.templateSparse = repo.kind;
+  block.append(url, sparse);
+  block.append(el(
+    "p",
+    "hint",
+    "Leave Git URL empty to use Folder path as it is. A Git URL clones into Folder path. Leave Folder path empty and KIKI creates " + templateCloneFolder(repo.kind) + " next to this app. Leave Folder on git empty to clone the whole repository. A path checks out only that folder, plus files at the repository root. Other folders stay on the remote.",
+  ));
+  return block;
+}
+
+async function browseTemplateFolder(kind) {
+  const button = document.querySelector(`#template-dialog [data-template-browse="${CSS.escape(kind)}"]`);
+  if (button) button.disabled = true;
+  try {
+    const picked = await api("/api/repos/browse", { method: "POST" });
+    const input = document.querySelector(`#template-dialog [data-template-folder="${CSS.escape(kind)}"]`);
+    if (picked.path && input) input.value = picked.path;
+  } catch (error) {
+    if (error.message !== "Folder selection was cancelled.") {
+      const box = document.querySelector("#template-dialog-error");
+      box.hidden = false;
+      box.textContent = error.message;
+    }
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function applyTemplate() {
+  const dialog = document.querySelector("#template-dialog");
+  const id = dialog.dataset.id || "";
+  const template = (state.templateList || []).find((item) => item.id === id);
+  const error = document.querySelector("#template-dialog-error");
+  error.hidden = true;
+  const repos = [...document.querySelectorAll("#template-dialog .template-repo")].map((block) => ({
+    kind: block.dataset.kind,
+    folder: block.querySelector("[data-template-folder]").value.trim(),
+    gitUrl: block.querySelector("[data-template-git-url]").value.trim(),
+    sparse: block.querySelector("[data-template-sparse]").value.trim(),
+  }));
+  if (repos.some((repo) => !repo.folder && !repo.gitUrl)) {
+    error.hidden = false;
+    error.textContent = "Choose a folder or a Git URL for each repository.";
+    return;
+  }
+  if (repos.some((repo) => repo.sparse && !repo.gitUrl)) {
+    error.hidden = false;
+    error.textContent = "Folder on git needs a Git URL.";
+    return;
+  }
+  const body = { repos };
+  const email = document.querySelector("#template-username");
+  const token = document.querySelector("#template-api-token");
+  if (email && !email.value.trim()) {
+    error.hidden = false;
+    error.textContent = "Enter the Atlassian email.";
+    return;
+  }
+  if (token && !token.value.trim()) {
+    error.hidden = false;
+    error.textContent = "Enter the Atlassian API token.";
+    return;
+  }
+  if (email) body.username = email.value.trim();
+  if (token) body.apiToken = token.value;
+  for (const input of document.querySelectorAll("#template-dialog [data-template-mcp]")) {
+    const label = input.closest("label");
+    const name = label ? label.querySelector("span").textContent : "the site URL";
+    if (!input.value.trim()) {
+      error.hidden = false;
+      error.textContent = "Enter " + name + ".";
+      return;
+    }
+    body[input.dataset.templateMcp] = input.value.trim();
+  }
+  const button = document.querySelector("#template-apply");
+  button.disabled = true;
+  button.textContent = repos.some((repo) => repo.gitUrl) ? "Cloning…" : "Set up";
+  try {
+    const data = await api("/api/templates/" + encodeURIComponent(id), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+    delete data.warnings;
+    dialog.close();
+    render(data);
+    showTab("templates");
+    banner("Set up " + ((template && template.name) || "the template") + ".");
+    for (const warning of warnings) banner(warning, true);
+    loadTemplates();
+  } catch (err) {
+    error.hidden = false;
+    error.textContent = err.message;
+  } finally {
+    button.textContent = "Set up";
+    if (dialog.open) button.disabled = false;
+  }
 }
 
 async function refreshWorkflow() {
@@ -6630,14 +6884,6 @@ function promptTextarea(label, value, rows, part) {
   return promptControl(label, area);
 }
 
-function promptLine(label, part, value) {
-  const input = el("input");
-  input.type = "text";
-  input.value = value || "";
-  input.dataset.promptPart = part;
-  return promptControl(label, input);
-}
-
 function promptRequiredToggle(item) {
   const label = el("label", "repo-readonly prompt-required");
   label.title = "If the user leaves this out of a task, the agent asks for it.";
@@ -6717,12 +6963,16 @@ function promptSection(title, hint, action) {
   return section;
 }
 
+// Headings outside Role, Input, Output, Startup behavior, and Principles stay in the saved
+// prompt. They are not fields, so every agent editor shows the same regions.
+let keptPromptSections = [];
+
 function paintPromptFields(model) {
+  keptPromptSections = (model.extras || []).map((extra) => ({ title: extra.title || "", body: extra.body || "" }));
   const root = document.querySelector("#agent-prompt-fields");
   root.replaceChildren();
   root.dataset.promptTitle = model.title || "";
-  const extras = model.order.filter((key) => key.startsWith("extra:"));
-  root.dataset.promptOrder = promptFieldOrder.concat(extras).join("|");
+  root.dataset.promptOrder = promptFieldOrder.join("|");
   const role = promptSection("Role", "Who the agent is and what it produces.");
   role.append(promptTextarea("Role", model.role, 12, "role"));
   const principles = promptSection("Principles", "The rules it follows on every task.");
@@ -6746,13 +6996,6 @@ function paintPromptFields(model) {
   (model.outputs.length ? model.outputs : [blankPromptItem("output")]).forEach((item) => outputRows.append(promptItemRow("output", item)));
   output.append(outputRows);
   root.append(role, input, output, startup, principles);
-  model.extras.forEach((extra, index) => {
-    const section = promptSection(extra.title || "Other", "Kept from the current prompt.");
-    section.dataset.promptExtra = String(index);
-    section.append(promptLine("Section", "title", extra.title));
-    section.append(promptTextarea("Text", extra.body, 6, "body"));
-    root.append(section);
-  });
   syncAgentPromptMirror();
   placeGenerateButtons();
 }
@@ -6779,13 +7022,12 @@ function readPromptFields() {
     const field = root.querySelector("textarea[data-prompt-part='" + part + "'], input[data-prompt-part='" + part + "']");
     return field ? field.value : "";
   };
-  const extras = [...root.querySelectorAll("[data-prompt-extra]")].map((section) => ({
-    title: (section.querySelector("[data-prompt-part='title']") || {}).value || "",
-    body: (section.querySelector("[data-prompt-part='body']") || {}).value || "",
-  }));
+  const extras = keptPromptSections.map((extra) => ({ title: extra.title, body: extra.body }));
+  const order = (root.dataset.promptOrder || "").split("|").filter(Boolean);
+  extras.forEach((_, index) => order.push("extra:" + index));
   return {
     title: root.dataset.promptTitle || "",
-    order: (root.dataset.promptOrder || "").split("|").filter(Boolean),
+    order,
     role: value("role"),
     principles: value("principles"),
     startup: value("startup"),
@@ -7342,8 +7584,19 @@ document.body.addEventListener("click", (event) => {
     openIndexPage(indexLink.dataset.url);
     return;
   }
+  const useTemplate = event.target.closest("[data-use-template]");
+  if (useTemplate) {
+    openTemplate(useTemplate.dataset.useTemplate);
+    return;
+  }
+  const templateBrowse = event.target.closest("[data-template-browse]");
+  if (templateBrowse) {
+    browseTemplateFolder(templateBrowse.dataset.templateBrowse);
+    return;
+  }
   const tab = event.target.closest("[data-tab]");
   if (tab) {
+    if (tab.disabled) return;
     showTab(tab.dataset.tab);
     return;
   }
@@ -7732,6 +7985,10 @@ document.body.addEventListener("change", (event) => {
     applyTheme(event.target.value);
     return;
   }
+  if (event.target.id === "setup-mode") {
+    applySetupMode(event.target.value);
+    return;
+  }
   const repoIndexChoice = event.target.closest("[data-repo-index-choice]");
   if (repoIndexChoice) {
     requestRepoIndex(repoIndexChoice);
@@ -7952,6 +8209,12 @@ document.querySelector("#repo-name-form").addEventListener("submit", (event) => 
   saveRepoName();
 });
 
+document.querySelector("#template-form").addEventListener("submit", (event) => {
+  if (event.submitter && event.submitter.value === "cancel") return;
+  event.preventDefault();
+  applyTemplate();
+});
+
 document.querySelector("#repo-delete-form").addEventListener("submit", (event) => {
   if (event.submitter && event.submitter.value === "cancel") return;
   event.preventDefault();
@@ -8083,7 +8346,7 @@ document.querySelector("#launch-repo").addEventListener("change", () => {
   if (!document.querySelector("#launch-prompt").hidden) showPrompt();
 });
 
-document.querySelector("#team-share-dialog").addEventListener("click", (event) => {
+document.querySelector("#panel-team").addEventListener("click", (event) => {
   const diff = event.target.closest("[data-agent-diff]");
   if (diff) {
     openAgentDiff(diff.dataset.agentDiff, diff.dataset.folder, diff.dataset.part).catch((error) => banner(error.message, true));
@@ -8093,18 +8356,6 @@ document.querySelector("#team-share-dialog").addEventListener("click", (event) =
   if (!arrow || arrow.disabled) return;
   const side = arrow.dataset.sync === "push" ? "app" : "folder";
   syncFolder(arrow.dataset.folder, arrow.dataset.sync, arrow.dataset.part, sourceDiffs(arrow.closest(".team-compare"), side)).catch((error) => banner(error.message, true));
-});
-document.querySelector("#team-share-back").addEventListener("click", showTeamShareList);
-document.querySelector("#team-share-dialog").addEventListener("close", showTeamShareList);
-document.querySelector("#team-share-close").addEventListener("click", () => {
-  document.querySelector("#team-share-dialog").close();
-});
-
-document.querySelector("#panel-agents").addEventListener("click", (event) => {
-  if (event.target.closest("[data-open-team-share]")) {
-    document.querySelector("#team-share-dialog").showModal();
-    refreshTeamShare();
-  }
 });
 
 const taskColumns = [
@@ -8832,6 +9083,9 @@ function renderTasks() {
   const query = state.taskQuery.trim().replace(/^#/, "").toLowerCase();
   panel.replaceChildren();
   panel.append(taskViewTabs());
+  if (!(state.data.agents || []).length && !(state.data.repos || []).length) {
+    panel.append(el("p", "hint", "Choose a template to create agents, repositories, and tools."));
+  }
   if (state.taskView === "groups") {
     panel.append(renderGroupList());
     return;
@@ -9797,6 +10051,7 @@ document.querySelector("#panel-tasks").addEventListener("click", (event) => {
 });
 
 paintGenerateIcons();
+applySetupMode(savedSetupMode());
 
 api("/api/state")
   .then((data) => {

@@ -16,3 +16,4 @@ mod tests;
 pub(crate) use controller::CloneController;
 pub(crate) use folder::folder_empty;
 pub(crate) use git::git_origin;
+pub(crate) use url::valid_git_url;

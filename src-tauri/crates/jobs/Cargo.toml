@@ -9,9 +9,9 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex.workspace = true
-kiki-util = { path = "../util" }
-kiki-gitignore = { path = "../gitignore" }
-kiki-toolchain = { path = "../toolchain" }
+kiki-util.workspace = true
+kiki-gitignore.workspace = true
+kiki-toolchain.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -32,6 +32,17 @@ impl Server {
         self.store.save_repo_sparse(&snap, kind, &sparse).or_status(500)
     }
 
+    /// Clones `url` into `folder`, creating it when missing. `sparse` is already checked.
+    /// The folder must hold no repository content. The caller records the folder and the sparse path.
+    pub(crate) fn clone_into_folder(&self, ctx: &Ctx, folder: &str, url: &str, sparse: &str) -> ApiResult<()> {
+        mkdir_all(Path::new(folder)).map_err(|err| ApiError::new(500, format!("create {folder}: {err}")))?;
+        if !folder_empty(folder).or_status(500)? {
+            return Err(ApiError::bad_request(format!("{folder} is not empty")));
+        }
+        let ctx = ctx.with_timeout(CLONE_TIMEOUT);
+        git_clone(&ctx, url, folder, sparse).or_status(400)
+    }
+
     /// The folder a repository kind clones into, created when missing. It must hold no repository content yet.
     fn clone_target(&self, kind: &str) -> ApiResult<String> {
         let snap = self.load().or_status(500)?;

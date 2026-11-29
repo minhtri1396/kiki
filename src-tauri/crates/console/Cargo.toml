@@ -11,7 +11,7 @@ serde_json.workspace = true
 regex.workspace = true
 ureq.workspace = true
 tempfile.workspace = true
-kiki-util = { path = "../util" }
-kiki-aitool = { path = "../aitool" }
-kiki-agentdef = { path = "../agentdef" }
-kiki-toolchain = { path = "../toolchain" }
+kiki-util.workspace = true
+kiki-aitool.workspace = true
+kiki-agentdef.workspace = true
+kiki-toolchain.workspace = true

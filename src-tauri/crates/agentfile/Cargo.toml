@@ -6,11 +6,11 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-kiki-util = { path = "../util" }
-kiki-agentdef = { path = "../agentdef" }
-kiki-aitool = { path = "../aitool" }
-kiki-console = { path = "../console" }
-kiki-yaml = { path = "../yaml" }
+kiki-util.workspace = true
+kiki-agentdef.workspace = true
+kiki-aitool.workspace = true
+kiki-console.workspace = true
+kiki-yaml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

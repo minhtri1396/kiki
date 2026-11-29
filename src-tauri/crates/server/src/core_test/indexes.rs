@@ -13,6 +13,9 @@ fn index_of(state: &Value, kind: &str) -> String {
 
 fn point_at(app: &TestApp, kind: &str, folder: &std::path::Path) {
     fs::create_dir_all(folder).unwrap();
+    if app.store.load().unwrap().repos.is_empty() {
+        crate::test_repos::seed_builtin_repos(&app.store);
+    }
     let snap = app.store.load().unwrap();
     app.store
         .save_repo_folder(&snap, kind, &folder.to_string_lossy())

@@ -192,6 +192,30 @@ h1 { font-size: 1.7rem; }
   border-color: var(--ink);
 }
 
+.tabs button.tab-with-badge {
+  position: relative;
+  overflow: visible;
+}
+
+.tab-corner {
+  position: absolute;
+  top: -0.55rem;
+  right: -0.15rem;
+  z-index: 1;
+  margin: 0;
+  padding: 0.08rem 0.35rem;
+  font-size: 0.62rem;
+  line-height: 1.3;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.setup-mode-field,
+.appearance-setup { min-width: 0; }
+
+.setup-mode-field .hint,
+.appearance-setup .hint { margin: 0; }
+
 .banner-stack {
   position: fixed;
   top: 1rem;
@@ -303,6 +327,10 @@ button.team-share-card {
 .team-share-copy { min-width: 0; }
 
 .team-share-card .badge { flex: none; margin-top: 0.1rem; }
+
+#team-share-bar h2 {
+  margin: 0 0 0.8rem;
+}
 
 #team-share-body > .hint { margin: 0 0 0.15rem; }
 
@@ -503,23 +531,11 @@ button.team-share-card {
 
 .team-view button.agent-diff:hover { border-color: transparent; }
 
-#team-share-bar[hidden],
-#team-share-diff-bar[hidden],
-#team-share-diff[hidden] { display: none; }
-
-#team-share-dialog.diffing {
-  height: min(92vh, 920px);
+#team-share-diff-dialog {
+  height: min(86vh, 860px);
 }
 
-#team-share-diff {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-#team-share-diff[hidden] { display: none; }
-
-#team-share-diff .compare-grid {
+#team-share-diff-dialog .compare-grid {
   flex: 1;
   min-height: 16rem;
 }
@@ -903,6 +919,26 @@ button.team-share-card {
 
 .card h3 { font-size: 1rem; }
 
+.template-block + .template-block { margin-top: 1.1rem; }
+
+.template-block h3 { margin: 0.15rem 0 0.65rem; font-size: 1rem; }
+
+.template-repo + .template-repo { margin-top: 0.95rem; }
+
+.template-repo-title { display: block; margin-bottom: 0.15rem; font-weight: 600; }
+
+.template-repo .field { margin: 0.45rem 0 0; }
+
+.template-repo .hint { margin: 0.4rem 0 0; }
+
+#panel-templates > .hint { margin: 0 0 1rem; }
+
+#panel-templates .card .summary { margin: 0.35rem 0 0; }
+
+#panel-templates .card .hint { margin: 0.45rem 0 0; }
+
+#panel-templates .card .primary { margin-top: 0.85rem; }
+
 .agent-card {
   display: flex;
   flex-direction: column;
@@ -919,6 +955,8 @@ button.team-share-card {
 }
 
 .card-head h3 { margin: 0; }
+
+.card-head .badge { flex: none; margin-top: 0.12rem; }
 
 .card-title {
   display: flex;
@@ -1854,11 +1892,8 @@ select option:disabled {
 
 .setup-row .field.wide { grid-column: 1 / -1; }
 
-.appearance-setup { grid-column: 1 / -1; }
-
-.appearance-setup .field { max-width: 28rem; }
-
-.appearance-setup .hint { margin: 0; }
+.setup-mode-field .field,
+.appearance-setup .field { max-width: none; }
 
 .team-setup,
 .generate-setup,

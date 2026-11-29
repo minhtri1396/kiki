@@ -50,6 +50,8 @@ pub(crate) struct FileDoc {
     pub agent_path: String,
     pub generate_tool: String,
     pub generate_model: String,
+    /// The built-in template the user applied. Empty until one is applied.
+    pub template: String,
     pub repos: Vec<RepoDoc>,
     pub team_folder: TeamFolder,
 }
@@ -74,6 +76,7 @@ fn parse_doc_inner(raw: &str) -> Result<FileDoc> {
         agent_path: get_str(&map, "agent_path"),
         generate_tool: get_str(&map, "generate_tool"),
         generate_model: get_str(&map, "generate_model"),
+        template: get_str(&map, "template").trim().to_string(),
         ..Default::default()
     };
     for row in rows(&map, "repos", "repoDoc")? {
@@ -137,6 +140,7 @@ fn doc_text(doc: &FileDoc) -> String {
         ("agent_path", &doc.agent_path),
         ("generate_tool", &doc.generate_tool),
         ("generate_model", &doc.generate_model),
+        ("template", &doc.template),
     ] {
         map = map.set_unless_empty(key, value);
     }
@@ -175,18 +179,11 @@ pub(crate) fn write_doc(path: &str, doc: &FileDoc) -> Result<()> {
     Ok(())
 }
 
+/// A new setup file. Repositories stay empty until the user applies a template or adds one.
 pub(crate) fn default_doc() -> FileDoc {
-    let seeded: Vec<RepoDoc> = toolchain::KINDS
-        .iter()
-        .map(|kind| RepoDoc {
-            kind: (*kind).to_string(),
-            ..Default::default()
-        })
-        .collect();
     FileDoc {
         workspace_id: "kiki".to_string(),
         orchestrator: "orca".to_string(),
-        repos: normalize_repos(&seeded),
         ..Default::default()
     }
 }

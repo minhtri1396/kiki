@@ -20,7 +20,7 @@ fn settings_tools_reach_the_agent_prompt() {
         seen.lock().unwrap().push(on);
         Ok(())
     }));
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
     let state = serve(&app, "GET", "/api/state", None);
     assert!(
         state.contains(r#""tools":[]"#)

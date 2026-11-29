@@ -1,0 +1,311 @@
+//! Applying a built-in template creates its agents and writes its repositories, MCP servers, and tools.
+
+use std::fs;
+
+use serde_json::{json, Value};
+
+use super::*;
+
+#[test]
+fn a_new_app_has_no_agents_or_repositories() {
+    let app = new_test_server();
+    let state: Value = serde_json::from_str(&serve(&app, "GET", "/api/state", None)).unwrap();
+    assert!(
+        state["repos"].as_array().unwrap().is_empty(),
+        "repos = {}",
+        state["repos"]
+    );
+    assert!(
+        state["agents"].as_array().unwrap().is_empty(),
+        "agents = {}",
+        state["agents"]
+    );
+}
+
+fn folder(path: &std::path::Path) -> String {
+    fs::create_dir_all(path).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+fn apply_body(root: &std::path::Path, token: &str) -> String {
+    let repos = ["backend", "website", "mobile", "document"]
+        .map(|kind| {
+            let dir = root.join(kind);
+            if kind == "document" {
+                fs::create_dir_all(dir.join(".obsidian")).unwrap();
+            }
+            json!({ "kind": kind, "folder": folder(&dir) })
+        })
+        .to_vec();
+    json!({
+        "repos": repos,
+        "username": "ada@example.com",
+        "apiToken": token,
+        "jiraUrl": "https://ada.atlassian.net",
+        "confluenceUrl": "https://ada.atlassian.net/wiki",
+    })
+    .to_string()
+}
+
+#[test]
+fn the_list_names_feature_implementation_and_asks_for_a_missing_token() {
+    let app = new_test_server();
+    let raw = serve(&app, "GET", "/api/templates", None);
+    let list: Vec<Value> = serde_json::from_str(&raw).unwrap();
+    assert_eq!(list.len(), 1, "templates = {list:?}");
+    assert_eq!(list[0]["id"], "feature-implementation");
+    assert_eq!(list[0]["name"], "Feature Implementation");
+    assert_eq!(list[0]["active"], false);
+    assert_eq!(list[0]["mcp"]["tokenSet"], false);
+    assert_eq!(list[0]["repos"].as_array().unwrap().len(), 4);
+    let indexes: Vec<(&str, &str)> = list[0]["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|repo| (repo["kind"].as_str().unwrap(), repo["index"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        indexes,
+        vec![
+            ("backend", "codegraph"),
+            ("website", "codegraph"),
+            ("mobile", "codegraph"),
+            ("document", "obsidian"),
+        ]
+    );
+}
+
+#[test]
+fn applying_feature_implementation_sets_agents_repos_mcp_and_tools() {
+    let app = new_test_server();
+    let (status, text) = call(&app, "POST", "/api/templates/missing", "{}");
+    assert_eq!(status, 404, "{text}");
+
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation", "{}");
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("Backend"), "{text}");
+
+    let body = apply_body(&app.root, "token-1");
+    let raw = serve(
+        &app,
+        "POST",
+        "/api/templates/feature-implementation",
+        Some(body.as_bytes()),
+    );
+    let state: Value = serde_json::from_str(&raw).unwrap();
+
+    let agents = state["agents"].as_array().unwrap();
+    assert!(agents.iter().any(|agent| agent["id"] == "requirement_document"));
+    assert!(agents.iter().any(|agent| agent["id"] == "backend_runner"));
+    let runner = agents.iter().find(|agent| agent["id"] == "backend_runner").unwrap();
+    assert!(runner["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool["id"] == "github_cli"));
+    let writer = agents
+        .iter()
+        .find(|agent| agent["id"] == "requirement_document")
+        .unwrap();
+    assert!(writer["tools"].as_array().unwrap().is_empty());
+
+    for (kind, index) in [("backend", "codegraph"), ("document", "obsidian")] {
+        let repo = state["repos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|repo| repo["kind"] == kind)
+            .unwrap();
+        assert_eq!(repo["index"], index);
+        assert!(
+            repo["folder"].as_str().unwrap().ends_with(kind),
+            "folder = {}",
+            repo["folder"]
+        );
+    }
+    assert_eq!(state["atlassian"]["enabled"], true);
+    assert_eq!(state["atlassian"]["apiTokenSet"], true);
+    assert_eq!(state["atlassian"]["jira"]["enabled"], true);
+    assert_eq!(state["atlassian"]["confluence"]["enabled"], true);
+    let github = state["toolChoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["id"] == "github_cli")
+        .unwrap();
+    assert_eq!(github["enabled"], true);
+
+    let dir = app.agent_dir().unwrap();
+    let mut file = kiki_agentfile::find(&dir, "requirement_document").unwrap().unwrap();
+    file.prompt = "Custom prompt line.\n".to_string();
+    kiki_agentfile::save(&dir, "requirement_document", &file).unwrap();
+
+    let again = apply_body(&app.root, "");
+    let raw = serve(
+        &app,
+        "POST",
+        "/api/templates/feature-implementation",
+        Some(again.as_bytes()),
+    );
+    let state: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        state["atlassian"]["apiTokenSet"], true,
+        "a blank token cleared the saved token"
+    );
+    let kept = kiki_agentfile::find(&dir, "requirement_document").unwrap().unwrap();
+    assert_eq!(kept.prompt, "Custom prompt line.\n");
+
+    let list: Vec<Value> = serde_json::from_str(&serve(&app, "GET", "/api/templates", None)).unwrap();
+    assert_eq!(list[0]["active"], true);
+}
+
+#[test]
+fn a_missing_site_is_refused_before_anything_is_written() {
+    let app = new_test_server();
+    let mut body: Value = serde_json::from_str(&apply_body(&app.root, "token-1")).unwrap();
+    body["jiraUrl"] = json!("");
+    body["confluenceUrl"] = json!("");
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation", &body.to_string());
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("site"), "{text}");
+    let snap = app.load().unwrap();
+    assert!(
+        snap.repo("backend").folder.is_empty(),
+        "a folder was saved before the MCP check failed"
+    );
+    let saved = app.store.atlassian().unwrap();
+    assert!(
+        saved.api_token.is_empty() && !saved.enabled,
+        "MCP was saved before it was valid"
+    );
+}
+
+fn run_git(dir: &std::path::Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args([
+            "-C",
+            &dir.to_string_lossy(),
+            "-c",
+            "user.email=kiki@example.com",
+            "-c",
+            "user.name=Kiki",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_template_clone_is_created_next_to_the_app() {
+    let app = new_test_server();
+    let src = tempfile::tempdir().unwrap();
+    run_git(src.path(), &["init", "-b", "main"]);
+    fs::write(src.path().join("README.md"), "hello\n").unwrap();
+    run_git(src.path(), &["add", "README.md"]);
+    run_git(src.path(), &["commit", "-m", "init"]);
+
+    let mut body: Value = serde_json::from_str(&apply_body(&app.root, "token-1")).unwrap();
+    body["repos"][0] = json!({
+        "kind": "backend",
+        "gitUrl": format!("file://{}", src.path().display()),
+    });
+    let raw = serve(
+        &app,
+        "POST",
+        "/api/templates/feature-implementation",
+        Some(body.to_string().as_bytes()),
+    );
+    let state: Value = serde_json::from_str(&raw).unwrap();
+    let repo = state["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|repo| repo["kind"] == "backend")
+        .unwrap();
+    let folder = kiki_toolchain::folder(root_str(&app), "backend");
+    assert_eq!(repo["folder"], folder);
+    assert_eq!(
+        fs::read_to_string(std::path::Path::new(&folder).join("README.md")).unwrap(),
+        "hello\n"
+    );
+}
+
+#[test]
+fn a_template_clone_uses_the_chosen_folder_path() {
+    let app = new_test_server();
+    let src = tempfile::tempdir().unwrap();
+    run_git(src.path(), &["init", "-b", "main"]);
+    fs::write(src.path().join("README.md"), "hello\n").unwrap();
+    run_git(src.path(), &["add", "README.md"]);
+    run_git(src.path(), &["commit", "-m", "init"]);
+    let url = format!("file://{}", src.path().display());
+
+    let mut body: Value = serde_json::from_str(&apply_body(&app.root, "token-1")).unwrap();
+    body["repos"][0] = json!({ "kind": "backend", "folder": "relative/backend", "gitUrl": &url });
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation", &body.to_string());
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("absolute path"), "{text}");
+    assert!(
+        app.load().unwrap().repos.is_empty(),
+        "a relative folder wrote repositories"
+    );
+
+    let busy = app.root.join("busy");
+    fs::create_dir_all(&busy).unwrap();
+    fs::write(busy.join("keep.txt"), "keep\n").unwrap();
+    body["repos"][0] = json!({ "kind": "backend", "folder": busy.to_str().unwrap(), "gitUrl": &url });
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation", &body.to_string());
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("/busy"), "{text}");
+    assert!(text.contains("not empty"), "{text}");
+    assert!(app.load().unwrap().repos.is_empty(), "a busy folder wrote repositories");
+
+    let picked = app.root.join("picked");
+    body["repos"][0] = json!({ "kind": "backend", "folder": picked.to_str().unwrap(), "gitUrl": url, "sparse": "" });
+    let raw = serve(
+        &app,
+        "POST",
+        "/api/templates/feature-implementation",
+        Some(body.to_string().as_bytes()),
+    );
+    let state: Value = serde_json::from_str(&raw).unwrap();
+    let repo = state["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|repo| repo["kind"] == "backend")
+        .unwrap();
+    assert_eq!(repo["folder"], picked.to_str().unwrap());
+    assert_eq!(fs::read_to_string(picked.join("README.md")).unwrap(), "hello\n");
+}
+
+#[test]
+fn a_template_clone_refuses_a_bad_url_and_a_busy_folder() {
+    let app = new_test_server();
+    let mut body: Value = serde_json::from_str(&apply_body(&app.root, "token-1")).unwrap();
+    body["repos"][0] = json!({ "kind": "backend", "gitUrl": "not a url" });
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation", &body.to_string());
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("Git URL"), "{text}");
+    assert!(app.load().unwrap().repos.is_empty(), "a bad URL wrote repositories");
+
+    let docs = app.root.join("docs");
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("keep.txt"), "keep\n").unwrap();
+    body["repos"][0] = json!({ "kind": "backend", "folder": folder(&app.root.join("backend")) });
+    body["repos"][3] = json!({
+        "kind": "document",
+        "gitUrl": "https://github.com/example/docs.git",
+    });
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation", &body.to_string());
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("/docs"), "{text}");
+    assert!(text.contains("not empty"), "{text}");
+    assert!(app.load().unwrap().repos.is_empty(), "a busy folder wrote repositories");
+}

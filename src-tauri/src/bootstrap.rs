@@ -1,5 +1,5 @@
-//! Opens the workspace: finds the root directory, migrates and opens the database, writes the default
-//! agent files and the git ignore rules, and builds the [`Server`].
+//! Opens the workspace: finds the root directory, migrates and opens the database, creates the agent
+//! folder and the git ignore rules, and builds the [`Server`].
 //!
 //! Pattern: Builder. `Workspace::open` runs the start-up steps in order and hands back the assembled parts.
 

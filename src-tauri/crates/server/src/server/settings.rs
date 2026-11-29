@@ -106,7 +106,7 @@ impl Server {
     }
 
     /// Saves the tool choices and installs or removes the hooks they turn on.
-    fn save_tools(&self, settings: &tools::Settings) -> ApiResult<()> {
+    pub(crate) fn save_tools(&self, settings: &tools::Settings) -> ApiResult<()> {
         let mut next = settings.clone();
         if next.guardrails.is_none() {
             next.guardrails = self.load_tools().or_status(500)?.guardrails;

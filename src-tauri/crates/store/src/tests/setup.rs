@@ -126,6 +126,21 @@ fn migrate_moves_app_files_and_leaves_repos() {
 }
 
 #[test]
+fn migrate_accepts_a_setup_with_no_agent_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".kiki")).unwrap();
+    fs::write(
+        root.join(".kiki").join("kiki.yaml"),
+        "workspace_id: studio\norchestrator: orca\nrepos: []\n",
+    )
+    .unwrap();
+    migrate(&s(root)).unwrap();
+    assert!(exists(root.join(".kiki").join("kiki.yaml")));
+    assert!(!exists(root.join(".kiki").join("agents")));
+}
+
+#[test]
 fn migrate_moves_custom_agents_into_kiki() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -157,7 +172,30 @@ fn open_root() -> (tempfile::TempDir, String, Store) {
     let dir = tempfile::tempdir().unwrap();
     let root = s(dir.path());
     let db = Store::open(&path(&root)).unwrap();
+    seed_builtin_repos(&db);
     (dir, root, db)
+}
+
+fn seed_builtin_repos(db: &Store) {
+    let mut snap = db.load().unwrap();
+    snap.repos = kiki_toolchain::KINDS
+        .iter()
+        .map(|kind| console::Repo {
+            kind: (*kind).to_string(),
+            ..Default::default()
+        })
+        .collect();
+    db.save(&snap).unwrap();
+}
+
+#[test]
+fn a_new_setup_file_has_no_repositories() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::open(&join(dir.path(), "kiki.yaml")).unwrap();
+    let snap = db.load().unwrap();
+    assert!(snap.repos.is_empty(), "repos = {:?}", snap.repos);
+    let text = fs::read_to_string(db.file()).unwrap();
+    assert!(!text.contains("kind:"), "setup =\n{text}");
 }
 
 fn set_services(snap: &mut console::Snapshot, kind: &str, services: &[&str]) {

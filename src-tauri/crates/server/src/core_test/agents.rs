@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn agent_mcp_and_tool_notes_reach_the_prompt() {
     let app = new_test_server();
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
     let state = serve(&app, "GET", "/api/state", None);
     let catalog = state_list(&state, "mcps");
     assert!(catalog == "[]" && state.contains(r#""tools":[]"#), "state = {state}");
@@ -104,7 +104,7 @@ fn agent_mcp_and_tool_notes_reach_the_prompt() {
 #[test]
 fn agent_handoffs_reach_the_prompt() {
     let app = new_test_server();
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
     let raw = serve(&app, "GET", "/api/agents/requirement_document", None);
     let mut agent: Value = serde_json::from_str(&raw).unwrap();
     agent["worksWith"] = json!([{
@@ -159,7 +159,8 @@ fn agent_handoffs_reach_the_prompt() {
 #[test]
 fn repository_guide_files_reach_the_prompt() {
     let app = new_test_server();
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
+    crate::test_repos::seed_builtin_repos(&app.store);
     let mut snap = app.load().unwrap();
     for repo in snap.repos.iter_mut() {
         if repo.kind == "document" {
@@ -184,7 +185,7 @@ fn repository_guide_files_reach_the_prompt() {
 #[test]
 fn launch_wait_for_reaches_the_prompt() {
     let app = new_test_server();
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
     let plain = serve(
         &app,
         "POST",
@@ -213,7 +214,7 @@ fn launch_wait_for_reaches_the_prompt() {
 #[test]
 fn agent_handoffs_keep_a_note_with_no_condition() {
     let app = new_test_server();
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
     let raw = serve(&app, "GET", "/api/agents/requirement_document", None);
     let mut agent: Value = serde_json::from_str(&raw).unwrap();
     agent["worksWith"] = json!([{"id": "requirement_designer", "handoffs": [{"when": "", "send": "Design it."}]}]);
@@ -236,7 +237,7 @@ fn agent_handoffs_keep_a_note_with_no_condition() {
 #[test]
 fn create_and_delete_agent() {
     let app = new_test_server();
-    ensure_agent_files(root_str(&app)).unwrap();
+    catalog_agents(&app);
     let raw = serve(&app, "GET", "/api/agents/backend_runner", None);
     let mut agent: Value = serde_json::from_str(&raw).unwrap();
     agent["id"] = json!("ignored_by_the_server");

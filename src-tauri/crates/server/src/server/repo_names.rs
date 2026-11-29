@@ -2,7 +2,7 @@
 //!
 //! A repository has a display name and an id. Creating one builds the id from the name: lowercase,
 //! with words separated by hyphens. Renaming changes the display name and leaves the id as it is.
-//! The repositories the app creates at the start can be renamed and deleted.
+//! A repository a template creates, or one the user adds, can be renamed and deleted.
 
 use anyhow::{anyhow, Result};
 use kiki_agentfile as agentfile;
