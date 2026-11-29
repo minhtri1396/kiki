@@ -1,7 +1,9 @@
 //! Starts KIKI: the workspace, the loopback listener, and (unless `--no-open`) the Tauri window.
 
 use anyhow::Result;
-use tauri::{Manager, RunEvent};
+#[cfg(target_os = "macos")]
+use tauri::Manager;
+use tauri::RunEvent;
 
 use crate::bootstrap::Workspace;
 use crate::cli::Options;
