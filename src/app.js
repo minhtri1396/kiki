@@ -344,10 +344,14 @@ function renderAgents(data) {
   const panel = document.querySelector("#panel-agents");
   panel.replaceChildren();
   const head = el("div", "agents-head");
+  const review = el("button", "", "Review agents");
+  review.type = "button";
+  review.id = "agent-review";
+  review.disabled = !(data.agents || []).length;
   const add = el("button", "primary", "New agent");
   add.type = "button";
   add.id = "agent-new";
-  head.append(add);
+  head.append(review, add);
   panel.append(head);
   if (!(data.agents || []).length) {
     panel.append(el("p", "hint", "No agents yet. Choose a template to create them."));
@@ -1780,6 +1784,7 @@ function placeGenerateButtons() {
 
 const generateRuns = new Map();
 const generateUndo = new WeakMap();
+let agentWriteRun = null;
 
 function compareCell(text, kind) {
   const cell = el("div", "diff-line " + (kind || "same"));
@@ -1959,6 +1964,7 @@ function prepareGenerate(button) {
     }
     return;
   }
+  if (!agentRewriteReady(button, error)) return;
   if (error) {
     error.hidden = true;
     error.textContent = "";
@@ -1999,16 +2005,31 @@ async function readGenerateResult(response) {
   return result;
 }
 
+function agentRewriteReady(button, error) {
+  if (!button.closest("#agent-dialog")) return true;
+  if (document.querySelector("#agent-tool").value) return true;
+  if (error) {
+    error.hidden = false;
+    error.textContent = "Choose an AI Tool.";
+  }
+  return false;
+}
+
 function generateRequest(button, text) {
+  const body = {
+    kind: button.dataset.generate,
+    subject: generateSubject(button),
+    text,
+    ...rewriteContext(button),
+  };
+  if (button.closest("#agent-dialog")) {
+    body.tool = document.querySelector("#agent-tool").value;
+    body.model = document.querySelector("#agent-model").value;
+  }
   return {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      kind: button.dataset.generate,
-      subject: generateSubject(button),
-      text,
-      ...rewriteContext(button),
-    }),
+    body: JSON.stringify(body),
   };
 }
 
@@ -2114,6 +2135,7 @@ function prepareItemGenerate(button) {
     }
     return;
   }
+  if (!agentRewriteReady(button, error)) return;
   if (error) {
     error.hidden = true;
     error.textContent = "";
@@ -3932,6 +3954,10 @@ function renderTemplates(list) {
     const use = el("button", "primary", "Use template");
     use.type = "button";
     use.dataset.useTemplate = template.id;
+    if (template.active) {
+      use.disabled = true;
+      use.title = "This template is already in use.";
+    }
     card.append(use);
     cards.append(card);
   }
@@ -3955,24 +3981,26 @@ function openTemplate(id) {
   }
   fields.append(repos);
   const mcp = template.mcp || {};
-  const siteFields = [];
-  if (mcp.jira && !String(mcp.jiraUrl || "").trim()) siteFields.push(["jiraUrl", "Jira site URL"]);
-  if (mcp.confluence && !String(mcp.confluenceUrl || "").trim()) siteFields.push(["confluenceUrl", "Confluence site URL"]);
-  const needToken = mcp.id && mcp.tokenSet !== true;
-  const needEmail = mcp.id && (needToken || !String(mcp.username || "").trim());
-  if (needEmail || needToken || siteFields.length) {
+  if (mcp.id) {
     const block = el("section", "template-block");
     block.append(el("h3", "", mcp.name || "MCP"));
-    if (needEmail) block.append(field("Email", "text", "template-username", mcp.username || ""));
-    if (needToken) block.append(secretField("API token", "template-api-token", ""));
-    for (const [key, label] of siteFields) {
-      const wrap = field(label, "url", "template-" + key, "");
-      wrap.querySelector("input").dataset.templateMcp = key;
-      block.append(wrap);
+    block.append(field("Email", "text", "template-username", mcp.username || ""));
+    if (mcp.tokenSet !== true) {
+      block.append(secretField("API token", "template-api-token", ""));
+    } else {
+      block.append(el("p", "hint", "The API token already saved on this computer is kept."));
+    }
+    if (mcp.jira) {
+      const jira = field("Jira site URL", "url", "template-jiraUrl", mcp.jiraUrl || "");
+      jira.querySelector("input").dataset.templateMcp = "jiraUrl";
+      block.append(jira);
+    }
+    if (mcp.confluence) {
+      const confluence = field("Confluence site URL", "url", "template-confluenceUrl", mcp.confluenceUrl || "");
+      confluence.querySelector("input").dataset.templateMcp = "confluenceUrl";
+      block.append(confluence);
     }
     fields.append(block);
-  } else if (mcp.name) {
-    fields.append(el("p", "hint", mcp.name + " is already set up on this computer. This template turns it on."));
   }
   const toolNames = (template.tools || []).map((tool) => tool.name).filter((name) => name);
   if (toolNames.length) fields.append(el("p", "hint", "Tools turned on: " + toolNames.join(", ") + "."));
@@ -4051,29 +4079,59 @@ async function browseTemplateFolder(kind) {
   }
 }
 
+function clearTemplateValidation() {
+  const root = document.querySelector("#template-dialog");
+  if (!root) return;
+  for (const wrap of root.querySelectorAll(".is-invalid")) wrap.classList.remove("is-invalid");
+  for (const input of root.querySelectorAll("[aria-invalid='true']")) input.setAttribute("aria-invalid", "false");
+}
+
+function markTemplateInput(input) {
+  if (!input) return;
+  const wrap = input.closest(".field");
+  if (wrap) wrap.classList.add("is-invalid");
+  input.setAttribute("aria-invalid", "true");
+}
+
 async function applyTemplate() {
   const dialog = document.querySelector("#template-dialog");
   const id = dialog.dataset.id || "";
   const template = (state.templateList || []).find((item) => item.id === id);
   const error = document.querySelector("#template-dialog-error");
   error.hidden = true;
-  const repos = [...document.querySelectorAll("#template-dialog .template-repo")].map((block) => ({
+  clearTemplateValidation();
+  const blocks = [...document.querySelectorAll("#template-dialog .template-repo")];
+  const repos = blocks.map((block) => ({
+    block,
     kind: block.dataset.kind,
     folder: block.querySelector("[data-template-folder]").value.trim(),
     gitUrl: block.querySelector("[data-template-git-url]").value.trim(),
     sparse: block.querySelector("[data-template-sparse]").value.trim(),
   }));
-  if (repos.some((repo) => !repo.folder && !repo.gitUrl)) {
+  const missingPlace = repos.filter((repo) => !repo.folder && !repo.gitUrl);
+  if (missingPlace.length) {
+    for (const repo of missingPlace) {
+      markTemplateInput(repo.block.querySelector("[data-template-folder]"));
+      markTemplateInput(repo.block.querySelector("[data-template-git-url]"));
+    }
     error.hidden = false;
     error.textContent = "Choose a folder or a Git URL for each repository.";
+    const first = missingPlace[0].block.querySelector("[data-template-folder]");
+    if (first) first.focus();
     return;
   }
-  if (repos.some((repo) => repo.sparse && !repo.gitUrl)) {
+  const missingGit = repos.filter((repo) => repo.sparse && !repo.gitUrl);
+  if (missingGit.length) {
+    for (const repo of missingGit) markTemplateInput(repo.block.querySelector("[data-template-git-url]"));
     error.hidden = false;
     error.textContent = "Folder on git needs a Git URL.";
+    const first = missingGit[0].block.querySelector("[data-template-git-url]");
+    if (first) first.focus();
     return;
   }
-  const body = { repos };
+  const body = {
+    repos: repos.map(({ kind, folder, gitUrl, sparse }) => ({ kind, folder, gitUrl, sparse })),
+  };
   const email = document.querySelector("#template-username");
   const token = document.querySelector("#template-api-token");
   if (email && !email.value.trim()) {
@@ -7446,7 +7504,353 @@ function agentTopologyIndexColumn(draft) {
   return col;
 }
 
+function showAgentFillMode(mode) {
+  const write = mode === "write";
+  for (const button of document.querySelectorAll("[data-agent-mode]")) {
+    const on = button.dataset.agentMode === mode;
+    button.setAttribute("aria-checked", on ? "true" : "false");
+    button.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  document.querySelector("#agent-write").hidden = !write;
+  document.querySelector("#agent-editor-tabs").hidden = write;
+  if (write) {
+    for (const panel of document.querySelectorAll("#agent-dialog [data-agent-panel]")) panel.hidden = true;
+    return;
+  }
+  const selected = document.querySelector("#agent-editor-tabs [data-agent-tab][aria-selected='true']");
+  showAgentEditorTab((selected && selected.dataset.agentTab) || "prompt");
+}
+
+function agentWriteError(message) {
+  const error = document.querySelector("#agent-error");
+  error.hidden = !message;
+  error.textContent = message || "";
+}
+
+function setAgentWriteBusy(on) {
+  const button = document.querySelector("#agent-write-start");
+  const save = document.querySelector("#agent-save");
+  const brief = document.querySelector("#agent-write-brief");
+  const live = document.querySelector("#agent-write-live");
+  button.disabled = on;
+  button.textContent = on ? "Requesting…" : "Request AI";
+  save.disabled = on;
+  brief.readOnly = on;
+  document.querySelector("#agent-write-tool").disabled = on;
+  document.querySelector("#agent-write-model").disabled = on;
+  for (const mode of document.querySelectorAll("[data-agent-mode]")) mode.disabled = on;
+  document.querySelector("#agent-dialog").classList.toggle("generating", on);
+  if (on) {
+    live.hidden = false;
+    document.querySelector("#agent-write-thinking").textContent = "Waiting for the AI…\n";
+    document.querySelector("#agent-write-output").textContent = "";
+    live.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function stopAgentWrite() {
+  if (!agentWriteRun) return;
+  const run = agentWriteRun;
+  agentWriteRun = null;
+  kikiFetch("/api/agents/draft/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+    keepalive: true,
+  }).catch(() => {});
+  run.controller.abort();
+  setAgentWriteBusy(false);
+}
+
+function generateTextChoice() {
+  const data = state.data || {};
+  const tool = usableTool(data.generateTool || "");
+  const known = modelsFor(tool).some((item) => item.id === data.generateModel);
+  return { tool, model: known ? data.generateModel : defaultModel(tool) };
+}
+
+function fillAgentWriteTool() {
+  const choice = generateTextChoice();
+  const tool = document.querySelector("#agent-write-tool");
+  fillToolSelect(tool, choice.tool);
+  fillModels(document.querySelector("#agent-write-model"), choice.tool, choice.model);
+}
+
+function draftText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function draftHasFields(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  return data.prompt != null || Array.isArray(data.repos) || Array.isArray(data.worksWith) || Array.isArray(data.mcps) || Array.isArray(data.tools);
+}
+
+function parseAgentDraftJson(slice) {
+  try {
+    return JSON.parse(slice);
+  } catch (err) {
+    try {
+      return JSON.parse(slice.replace(/,\s*([}\]])/g, "$1"));
+    } catch (again) {
+      return null;
+    }
+  }
+}
+
+function agentDraftJsonEnd(source, start) {
+  let depth = 0;
+  let quote = false;
+  let escape = false;
+  for (let index = start; index < source.length; index++) {
+    const ch = source[index];
+    if (quote) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === "\"") quote = false;
+      continue;
+    }
+    if (ch === "\"") {
+      quote = true;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function extractAgentDraft(raw) {
+  const source = String(raw || "");
+  let found = null;
+  for (let start = source.indexOf("{"); start >= 0; start = source.indexOf("{", start + 1)) {
+    const end = agentDraftJsonEnd(source, start);
+    if (end < 0) continue;
+    const data = parseAgentDraftJson(source.slice(start, end + 1));
+    if (draftHasFields(data)) found = data;
+  }
+  return found;
+}
+
+function draftPromptItems(list, kind) {
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => {
+    if (!item || typeof item !== "object") return null;
+    const row = {
+      name: draftText(item.name),
+      description: draftText(item.description),
+    };
+    if (kind === "input") {
+      row.defaultValue = draftText(item.defaultValue);
+      row.required = item.required === true;
+    }
+    if (!row.name && !row.description) return null;
+    return row;
+  }).filter(Boolean);
+}
+
+function draftRepos(list) {
+  const known = new Set(((state.data && state.data.repos) || []).map((repo) => repo.kind));
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const kind = item && (item.kind || (typeof item === "string" ? item : ""));
+    if (!kind || !known.has(kind) || seen.has(kind)) continue;
+    seen.add(kind);
+    out.push({
+      kind,
+      description: draftText(item && item.description),
+      readonly: !!(item && item.readonly === true),
+    });
+  }
+  return out;
+}
+
+function draftHandoffs(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const pair of list) {
+    if (!pair) continue;
+    const when = draftText(pair.when);
+    const send = draftText(pair.send);
+    if (!when || !send) continue;
+    const reply = draftText(pair.reply);
+    let maxLoops = Math.trunc(Number(pair.maxLoops));
+    if (!reply || !(maxLoops >= 1 && maxLoops <= maxLoopsLimit)) maxLoops = 0;
+    out.push({ when, send, reply, maxLoops });
+  }
+  return out;
+}
+
+function draftPeers(list) {
+  const self = state.creatingAgent ? newAgentId() : state.editingAgentId;
+  const known = new Set(((state.data && state.data.agents) || []).map((agent) => agent.id));
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const id = typeof item === "string" ? item : item && item.id;
+    if (!id || id === self || !known.has(id) || seen.has(id)) continue;
+    const handoffs = draftHandoffs(item && item.handoffs);
+    if (!handoffs.length) continue;
+    seen.add(id);
+    out.push({ id, handoffs });
+  }
+  return out;
+}
+
+function draftUses(list, known) {
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    const id = typeof item === "string" ? item : item && item.id;
+    if (!id || !known.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, description: draftText(item && item.description) });
+  }
+  return out;
+}
+
+function applyAgentDraft(data) {
+  let applied = false;
+  if (typeof data.prompt === "string" && data.prompt.trim()) {
+    paintPromptFields(parseAgentPrompt(data.prompt));
+    applied = true;
+  } else if (data.prompt && typeof data.prompt === "object" && !Array.isArray(data.prompt)) {
+    const model = emptyPromptModel();
+    model.role = draftText(data.prompt.role);
+    model.principles = draftText(data.prompt.principles);
+    model.startup = draftText(data.prompt.startup);
+    model.inputs = draftPromptItems(data.prompt.inputs, "input");
+    model.outputs = draftPromptItems(data.prompt.outputs, "output");
+    if (!model.inputs.length) model.inputs = [blankPromptItem("input")];
+    if (!model.outputs.length) model.outputs = [blankPromptItem("output")];
+    paintPromptFields(model);
+    applied = true;
+  }
+  if (Array.isArray(data.repos)) {
+    fillAgentRepos(draftRepos(data.repos));
+    renderRepoNotes();
+    applied = true;
+  }
+  if (Array.isArray(data.worksWith)) {
+    fillAgentPeers(state.creatingAgent ? "" : state.editingAgentId, draftPeers(data.worksWith));
+    renderCollaborations();
+    applied = true;
+  }
+  if (Array.isArray(data.mcps)) {
+    const known = new Set(configuredChoices("mcps").map((item) => item.id));
+    fillUses("mcp", draftUses(data.mcps, known));
+    renderUseNotes("mcp");
+    applied = true;
+  }
+  if (Array.isArray(data.tools)) {
+    const known = new Set(configuredChoices("toolChoices").map((item) => item.id));
+    fillUses("tool", draftUses(data.tools, known));
+    renderUseNotes("tool");
+    applied = true;
+  }
+  return applied;
+}
+
+async function readAgentDraft(response) {
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || response.statusText);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const thought = document.querySelector("#agent-write-thinking");
+  const output = document.querySelector("#agent-write-output");
+  const log = document.querySelector("#agent-write-log");
+  let buffer = "";
+  let text = null;
+  let answer = "";
+  let thinking = thought ? thought.textContent : "";
+  while (text === null) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    buffer += decoder.decode(chunk.value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line);
+      if (event.type === "command") {
+        thinking += "Running.\n";
+        if (thought) thought.textContent = thinking;
+      }
+      if (event.type === "log") {
+        if (event.channel === "think") {
+          thinking += event.text || "";
+          if (thought) thought.textContent = thinking;
+        } else {
+          answer += event.text || "";
+          if (output) output.textContent = answer;
+        }
+        if (log) log.scrollTop = log.scrollHeight;
+      }
+      if (event.type === "error") throw new Error(event.error || "Request AI failed.");
+      if (event.type === "done") text = event.text || "";
+    }
+  }
+  if (text === null) throw new Error("Request AI failed.");
+  return { text, answer, thinking };
+}
+
+async function writeAgentFields() {
+  if (agentWriteRun) return;
+  const tool = document.querySelector("#agent-write-tool").value;
+  const brief = document.querySelector("#agent-write-brief").value.trim();
+  agentWriteError("");
+  if (!tool) {
+    agentWriteError("Choose an AI Tool.");
+    return;
+  }
+  if (!brief) {
+    agentWriteError("Enter a prompt first.");
+    return;
+  }
+  const run = { controller: new AbortController() };
+  agentWriteRun = run;
+  setAgentWriteBusy(true);
+  try {
+    const response = await kikiFetch("/api/agents/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tool,
+        model: document.querySelector("#agent-write-model").value,
+        name: document.querySelector("#agent-name").value.trim(),
+        category: chosenCategory(),
+        description: document.querySelector("#agent-description").value.trim(),
+        id: state.creatingAgent ? newAgentId() : state.editingAgentId,
+        brief,
+      }),
+      signal: run.controller.signal,
+    });
+    const result = await readAgentDraft(response);
+    if (agentWriteRun !== run) return;
+    const draft = extractAgentDraft(result.text) || extractAgentDraft(result.answer) || extractAgentDraft(result.thinking);
+    if (!draft || !applyAgentDraft(draft)) throw new Error("The reply was not the agent fields.");
+    document.querySelector("#agent-write-live").hidden = true;
+    showAgentFillMode("manual");
+    showAgentEditorTab("prompt");
+    banner("Filled the agent tabs. Check them, then save.");
+  } catch (err) {
+    if (err.name === "AbortError" || agentWriteRun !== run) return;
+    agentWriteError(err.message);
+  } finally {
+    if (agentWriteRun === run) {
+      agentWriteRun = null;
+      setAgentWriteBusy(false);
+    }
+  }
+}
+
 function showAgentEditor(data, creating) {
+  stopAgentWrite();
   state.creatingAgent = creating;
   state.editingAgentId = creating ? "" : data.id;
   document.querySelector("#agent-dialog-title").textContent = creating ? "New agent" : "Agent: " + (data.name || data.id);
@@ -7470,6 +7874,7 @@ function showAgentEditor(data, creating) {
   const toolName = usableTool(data.tool);
   fillToolSelect(tool, toolName);
   fillModels(document.querySelector("#agent-model"), toolName, creating ? defaultModel(toolName) : data.model);
+  fillAgentWriteTool();
   const error = document.querySelector("#agent-error");
   error.hidden = true;
   error.textContent = "";
@@ -7477,7 +7882,12 @@ function showAgentEditor(data, creating) {
   save.disabled = false;
   save.textContent = creating ? "Add" : "Save";
   document.querySelector("#agent-delete").hidden = creating;
+  document.querySelector("#agent-write-brief").value = "";
+  document.querySelector("#agent-write-thinking").textContent = "";
+  document.querySelector("#agent-write-output").textContent = "";
+  document.querySelector("#agent-write-live").hidden = true;
   showAgentEditorTab("prompt");
+  showAgentFillMode("manual");
   document.querySelector("#agent-dialog").showModal();
   if (creating) paintNewAgentId();
   document.querySelector("#agent-name").focus();
@@ -7632,6 +8042,7 @@ document.body.addEventListener("click", (event) => {
   }
   const useTemplate = event.target.closest("[data-use-template]");
   if (useTemplate) {
+    if (useTemplate.disabled) return;
     openTemplate(useTemplate.dataset.useTemplate);
     return;
   }
@@ -7653,6 +8064,10 @@ document.body.addEventListener("click", (event) => {
   }
   if (event.target.closest("#agent-new")) {
     openNewAgent();
+    return;
+  }
+  if (event.target.closest("#agent-review")) {
+    openAgentReview();
     return;
   }
   const deleteAgentButton = event.target.closest("[data-delete-agent]");
@@ -7708,6 +8123,17 @@ document.body.addEventListener("click", (event) => {
   if (agentTab) {
     event.preventDefault();
     showAgentEditorTab(agentTab.dataset.agentTab);
+    return;
+  }
+  const agentMode = event.target.closest("[data-agent-mode]");
+  if (agentMode) {
+    event.preventDefault();
+    if (!agentMode.disabled) showAgentFillMode(agentMode.dataset.agentMode);
+    return;
+  }
+  if (event.target.closest("#agent-write-start")) {
+    event.preventDefault();
+    writeAgentFields().catch((error) => agentWriteError(error.message));
     return;
   }
   const taskTab = event.target.closest("[data-task-tab]");
@@ -8076,6 +8502,13 @@ document.body.addEventListener("change", (event) => {
     refreshModels(modelSelect, event.target.value);
     return;
   }
+  if (event.target.id === "agent-write-tool") {
+    const modelSelect = document.querySelector("#agent-write-model");
+    modelSelect.dataset.previousModel = modelSelect.value;
+    refreshModels(modelSelect, event.target.value);
+    agentWriteError("");
+    return;
+  }
   if (event.target.id === "task-done-from" || event.target.id === "task-done-to") {
     state.taskDoneFrom = document.querySelector("#task-done-from").value;
     state.taskDoneTo = document.querySelector("#task-done-to").value;
@@ -8253,6 +8686,17 @@ document.querySelector("#template-form").addEventListener("submit", (event) => {
   applyTemplate();
 });
 
+document.querySelector("#template-dialog-fields").addEventListener("input", (event) => {
+  const block = event.target.closest(".template-repo");
+  if (!block) return;
+  const folder = block.querySelector("[data-template-folder]");
+  const git = block.querySelector("[data-template-git-url]");
+  if ((folder && folder.value.trim()) || (git && git.value.trim())) {
+    clearFieldValidation(folder);
+    clearFieldValidation(git);
+  }
+});
+
 document.querySelector("#repo-delete-form").addEventListener("submit", (event) => {
   if (event.submitter && event.submitter.value === "cancel") return;
   event.preventDefault();
@@ -8276,6 +8720,7 @@ document.querySelector("#prompt-reader-close").addEventListener("click", () => {
   document.querySelector("#prompt-reader").close();
 });
 document.querySelector("#agent-dialog").addEventListener("input", (event) => {
+  if (event.target.id === "agent-write-brief") agentWriteError("");
   if (state.creatingAgent && event.target.matches("#agent-name, #agent-category-custom")) paintNewAgentId();
   if (event.target.closest(".compose textarea, .compose input")) placeGenerateButtons();
   if (event.target.matches("textarea[data-part='reply']")) {
@@ -8300,6 +8745,7 @@ document.querySelector("#agent-delete").addEventListener("click", () => {
 });
 document.querySelector("#agent-dialog").addEventListener("close", () => {
   stopGenerateRuns();
+  stopAgentWrite();
   state.creatingAgent = false;
 });
 function syncTaskLaunchPreview(target) {

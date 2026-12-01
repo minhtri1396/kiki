@@ -8,6 +8,7 @@ mod builder;
 mod catalog;
 #[cfg(test)]
 mod catalog_tests;
+mod draft;
 mod generate;
 mod index_tool;
 mod indexes;
@@ -16,6 +17,7 @@ mod models;
 mod orchestrator;
 mod prepare;
 mod repo_names;
+mod review;
 mod settings;
 mod setup_form;
 mod state;
@@ -23,7 +25,7 @@ mod state_rows;
 mod support;
 mod worktree;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Result;
 
@@ -82,8 +84,13 @@ pub struct Server {
     /// Jira and Confluence calls. The default talks to the real network.
     pub atlassian: mcp::AtlassianApi,
     pub models: Mutex<ModelsState>,
-    /// Serializes the team folder operations.
-    pub team_mu: Mutex<()>,
+    /// One team folder change at a time. Reads share the lock; a change refuses a second one.
+    pub team_mu: RwLock<()>,
+    /// The agent review that is running, so Cancel can stop that AI tool.
+    /// The number distinguishes this run from a newer one that replaced it.
+    pub review_cancel: Arc<Mutex<Option<(u64, Ctx)>>>,
+    /// The Write with AI run that is filling one agent's tabs. Cancel stops that AI tool.
+    pub draft_cancel: Arc<Mutex<Option<(u64, Ctx)>>>,
     pub guard: Arc<Mutex<GuardState>>,
     /// The home directory used when installing Atlassian MCP and the command hooks; empty uses the current user.
     pub mcp_home: String,

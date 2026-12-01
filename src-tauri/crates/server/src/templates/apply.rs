@@ -13,7 +13,7 @@ use kiki_util::path::{self, is_abs};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{find, repo_title, Template};
+use super::{find, presets, repo_title, Template, TemplateRepo};
 use crate::api_error::{ApiResult, OrStatus};
 use crate::http::{read_json, write_json, Request, Response};
 use crate::Server;
@@ -65,8 +65,14 @@ impl Server {
             self.clone_into_folder(&req.ctx, &repo.folder, &repo.git_url, &repo.sparse)?;
         }
         self.install_template_agents(template)?;
-        for repo in &planned {
-            self.place_template_repo(&repo.kind, &repo.folder, repo.index)?;
+        for planned_repo in &planned {
+            let template_repo = template
+                .repos
+                .iter()
+                .find(|item| item.kind == planned_repo.kind)
+                .ok_or_else(|| crate::api_error::ApiError::not_found("unknown template repository"))?;
+            self.place_template_repo(template_repo, &planned_repo.folder)?;
+            let repo = planned_repo;
             if repo.git_url.is_empty() {
                 continue;
             }
@@ -95,7 +101,7 @@ impl Server {
     fn install_template_agents(&self, template: &Template) -> ApiResult<()> {
         let dir = self.agent_dir().or_status(500)?;
         agentfile::ensure(&dir, "cursor").or_status(500)?;
-        agentfile::install_missing(&dir, "cursor").or_status(500)?;
+        presets::install_agents(template.id, &dir).or_status(500)?;
         if !template.github_cli {
             return Ok(());
         }
@@ -106,10 +112,11 @@ impl Server {
         Ok(())
     }
 
-    /// Points `kind` at `folder` and records `index`, adding the repository when it was removed.
-    fn place_template_repo(&self, kind: &str, folder: &str, index: &str) -> ApiResult<()> {
+    /// Points the repository at `folder`, records its index, and writes the template layout.
+    fn place_template_repo(&self, repo: &TemplateRepo, folder: &str) -> ApiResult<()> {
+        let kind = repo.kind;
         let mut snap = self.load().or_status(500)?;
-        if !snap.repos.iter().any(|repo| repo.kind == kind) {
+        if !snap.repos.iter().any(|item| item.kind == kind) {
             snap.repos.push(console::Repo {
                 kind: kind.to_string(),
                 ..Default::default()
@@ -118,7 +125,22 @@ impl Server {
         }
         self.store.save_repo_folder(&snap, kind, folder).or_status(400)?;
         let snap = self.load().or_status(500)?;
-        self.store.save_repo_index(&snap, kind, index).or_status(400)?;
+        self.store.save_repo_index(&snap, kind, repo.index).or_status(400)?;
+        let snap = self.load().or_status(500)?;
+        let services: Vec<String> = repo.services.iter().map(|name| (*name).to_string()).collect();
+        let guides: Vec<String> = repo.guides.iter().map(|name| (*name).to_string()).collect();
+        let service_guides: Vec<console::ServiceGuides> = repo
+            .service_guides
+            .iter()
+            .map(|row| console::ServiceGuides {
+                service: row.service.to_string(),
+                shared: row.shared,
+                guides: Vec::new(),
+            })
+            .collect();
+        self.store
+            .save_repo_layout(&snap, kind, repo.divided, &services, &guides, &service_guides)
+            .or_status(400)?;
         Ok(())
     }
 

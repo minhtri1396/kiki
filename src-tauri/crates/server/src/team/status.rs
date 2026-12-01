@@ -1,6 +1,6 @@
 //! The `teamFolder` object of the state payload, and the single-operation lock around team folder work.
 
-use std::sync::{MutexGuard, TryLockError};
+use std::sync::{RwLockReadGuard, RwLockWriteGuard, TryLockError};
 
 use anyhow::Result;
 use kiki_store::TeamFolder;
@@ -12,9 +12,18 @@ use crate::api_error::{ApiError, ApiResult};
 use crate::Server;
 
 impl Server {
-    /// Only one team folder operation runs at a time; a second one is answered with 409.
-    pub(super) fn begin_team(&self) -> ApiResult<MutexGuard<'_, ()>> {
-        match self.team_mu.try_lock() {
+    /// A team folder change. A second change, or a read while this runs, is answered with 409.
+    pub(super) fn begin_team(&self) -> ApiResult<RwLockWriteGuard<'_, ()>> {
+        match self.team_mu.try_write() {
+            Ok(guard) => Ok(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => Err(ApiError::new(409, "Team folder setup is already running.")),
+        }
+    }
+
+    /// A team folder read. Several reads run together. A change that already holds the lock is answered with 409.
+    pub(super) fn begin_team_read(&self) -> ApiResult<RwLockReadGuard<'_, ()>> {
+        match self.team_mu.try_read() {
             Ok(guard) => Ok(guard),
             Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
             Err(TryLockError::WouldBlock) => Err(ApiError::new(409, "Team folder setup is already running.")),

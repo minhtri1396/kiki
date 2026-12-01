@@ -314,7 +314,7 @@ mod tests {
             "",
             "I added the invoice route and its test.",
             "Auto",
-            "~/Documents/Goldeneye/ellum/docs · main",
+            "~/Documents/app/docs · main",
             "Run Everything",
         ]
         .join("\n");

@@ -421,6 +421,37 @@
           <span>Description</span>
           <textarea id="agent-description" rows="4"></textarea>
         </label>
+        <div class="task-tabs agent-fill-modes" role="radiogroup" aria-label="How to fill the agent">
+          <button type="button" class="task-tab" role="radio" data-agent-mode="manual" aria-checked="true" aria-selected="true">Manual</button>
+          <button type="button" class="task-tab" role="radio" data-agent-mode="write" aria-checked="false" aria-selected="false">Write with AI</button>
+        </div>
+        <div id="agent-write" class="agent-editor-panel" hidden>
+          <p class="hint">The AI Tool and model start from Generate text in Settings. Describe the agent, then press Request AI. KIKI fills Prompt, Repositories, Agents Coordination, and Connections from repositories, agents, MCP servers, and tools already set up here. Name, category, and description stay as you wrote them. The tabs open when it finishes so you can check the fields before you save.</p>
+          <div class="agent-grid">
+            <label class="field">
+              <span>AI Tool</span>
+              <select id="agent-write-tool"></select>
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <select id="agent-write-model"></select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Prompt</span>
+            <textarea id="agent-write-brief" rows="10" placeholder="What this agent does, which repositories it should use, which agents it should work with, and which MCP servers and tools it needs."></textarea>
+          </label>
+          <div id="agent-write-live" hidden>
+            <p class="think-label"><span class="spinner" aria-hidden="true"></span>Requesting</p>
+            <div id="agent-write-log" role="log" aria-label="Requesting">
+              <pre id="agent-write-thinking"></pre>
+              <pre id="agent-write-output"></pre>
+            </div>
+          </div>
+          <div class="agent-write-actions">
+            <button type="button" id="agent-write-start" class="primary">Request AI</button>
+          </div>
+        </div>
         <div class="task-tabs" id="agent-editor-tabs" role="tablist">
           <button type="button" class="task-tab" role="tab" data-agent-tab="prompt" aria-selected="true" aria-controls="agent-tab-prompt">Prompt</button>
           <button type="button" class="task-tab" role="tab" data-agent-tab="repos" aria-selected="false" aria-controls="agent-tab-repos">Repositories</button>
@@ -502,6 +533,55 @@
       </div>
     </form>
   </dialog>
+  <dialog id="agent-review-dialog">
+    <form method="dialog" id="agent-review-form">
+      <div class="dialog-body">
+        <h2 id="agent-review-title">Review agents</h2>
+        <div id="agent-review-setup">
+          <p class="hint">KIKI sends every agent's prompt, repositories, and the messages between agents to the AI tool you choose. It checks whether the setup is consistent and whether the agents hand work to each other clearly. You then choose which suggested fields to update.</p>
+          <div class="agent-grid">
+            <label class="field">
+              <span>AI Tool</span>
+              <select id="agent-review-tool"></select>
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <select id="agent-review-model"></select>
+            </label>
+          </div>
+          <div id="agent-review-live" hidden>
+            <p class="think-label"><span class="spinner" aria-hidden="true"></span>Thinking</p>
+            <div id="agent-review-log" role="log" aria-label="Thinking">
+              <pre id="agent-review-thinking"></pre>
+              <pre id="agent-review-output" hidden></pre>
+            </div>
+          </div>
+        </div>
+        <p id="agent-review-summary" class="hint" hidden></p>
+        <div class="task-tabs" id="agent-review-tabs" role="tablist" hidden></div>
+        <div id="agent-review-panels"></div>
+      </div>
+      <p id="agent-review-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="button" id="agent-review-cancel">Cancel</button>
+        <button type="button" id="agent-review-start" class="primary">Review</button>
+        <button type="button" id="agent-review-apply" class="primary" hidden>Update selected</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="agent-review-leave-dialog">
+    <form method="dialog">
+      <div class="dialog-body">
+        <h2>Keep this review?</h2>
+        <p class="hint">Discard throws this result away. Keep draft saves it, and the next time you open Review agents, KIKI shows this result again.</p>
+      </div>
+      <div class="actions">
+        <button type="submit" value="cancel">Back</button>
+        <button type="button" id="agent-review-discard" class="danger">Discard</button>
+        <button type="button" id="agent-review-keep" class="primary">Keep draft</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="template-dialog">
     <form method="dialog" id="template-form">
       <div class="dialog-body">
@@ -527,5 +607,6 @@
   </dialog>
   <script src="/transport.js"></script>
   <script src="/app.js"></script>
+  <script src="/agent-review.js"></script>
 </body>
 </html>

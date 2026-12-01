@@ -4,7 +4,9 @@
 //! read its output, map the result); `generate_text` and `generate_stream` differ only in the
 //! `GenerateSink` that receives the events. Per-tool command lines are a Strategy in `strategy`.
 
+mod draft;
 mod events;
+mod review;
 mod rewrite;
 mod strategy;
 mod stream;
@@ -21,14 +23,17 @@ use kiki_aitool::AiTool;
 use kiki_util::{Ctx, CtxErr};
 
 use crate::diff::{text_diff, DiffLine};
+use crate::error::input_error;
 use crate::host::{CliHost, CommandRun, SystemHost};
 use crate::text::{one_line, truncate_bytes};
 
+pub use draft::draft_instruction;
+pub use review::review_instruction;
 pub use rewrite::{rewrite_prompt, RewriteContext};
 pub use strategy::{format_generate_command, generate_args, preview_command};
 
 use strategy::add_workspace;
-use stream::{clean_generated, read_output, Outcome};
+use stream::{clean_generated, json_answer, read_output, Outcome};
 
 /// How long a rewrite may run when the caller sets no deadline.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2 * 60);
@@ -159,7 +164,39 @@ pub fn generate_stream_with(
 
 /// The template method: plan, start, read, finish.
 fn run_generate(host: &dyn CliHost, ctx: &Ctx, req: &GenerateRequest, sink: &mut dyn GenerateSink) -> Result<()> {
-    let mut plan = Plan::build(host, req)?;
+    run_plan(host, ctx, Plan::build(host, req)?, sink)
+}
+
+/// Runs a prompt that is already written, such as an agent review.
+pub fn generate_instruction(
+    ctx: &Ctx,
+    tool: AiTool,
+    model: &str,
+    instruction: &str,
+    emit: &mut dyn FnMut(GenerateEvent) -> Result<()>,
+) -> Result<()> {
+    generate_instruction_with(&SystemHost, ctx, tool, model, instruction, emit)
+}
+
+/// `generate_instruction` on a given host.
+pub fn generate_instruction_with(
+    host: &dyn CliHost,
+    ctx: &Ctx,
+    tool: AiTool,
+    model: &str,
+    instruction: &str,
+    emit: &mut dyn FnMut(GenerateEvent) -> Result<()>,
+) -> Result<()> {
+    run_plan(
+        host,
+        ctx,
+        Plan::from_instruction(host, tool, model, instruction)?,
+        &mut EmitSink(emit),
+    )
+}
+
+/// Starts `plan` and turns the CLI output into sink events.
+fn run_plan(host: &dyn CliHost, ctx: &Ctx, mut plan: Plan, sink: &mut dyn GenerateSink) -> Result<()> {
     // The folder is removed when `tmp` drops.
     let tmp = tempfile::Builder::new().prefix("kiki-generate-").tempdir()?;
     let dir = tmp.path().to_string_lossy().into_owned();
@@ -177,6 +214,8 @@ struct Plan {
     prompt: String,
     bin: String,
     args: Vec<String>,
+    /// A review wants the JSON object. The CLI's result line is sometimes only a status.
+    json_answer: bool,
 }
 
 impl Plan {
@@ -194,6 +233,27 @@ impl Plan {
             prompt,
             bin,
             args,
+            json_answer: false,
+        })
+    }
+
+    /// A prompt the caller already wrote. The diff is against an empty original.
+    fn from_instruction(host: &dyn CliHost, tool: AiTool, model: &str, instruction: &str) -> Result<Plan> {
+        let instruction = instruction.trim();
+        if instruction.is_empty() {
+            return Err(input_error("No agents to review."));
+        }
+        let (bin, args) = generate_args(tool, model, instruction)?;
+        if !host.command_exists(&bin) {
+            return Err(anyhow!("{} is not installed", bin));
+        }
+        Ok(Plan {
+            tool,
+            original: String::new(),
+            prompt: instruction.to_string(),
+            bin,
+            args,
+            json_answer: true,
         })
     }
 
@@ -218,7 +278,11 @@ impl Plan {
 
     /// Turns what the CLI printed and how it ended into the rewritten text or an error.
     fn finish(&self, outcome: Outcome, sink: &mut dyn GenerateSink) -> Result<()> {
-        let Outcome { state, wait_err } = outcome;
+        let Outcome {
+            state,
+            wait_err,
+            stderr,
+        } = outcome;
         if state.failed {
             let message = if state.fail_message.is_empty() {
                 "the model failed"
@@ -232,11 +296,25 @@ impl Plan {
                 if is_deadline(wait_err) {
                     return Err(anyhow!("{} took too long", self.bin));
                 }
-                let message = truncate_bytes(&one_line(&format!("{wait_err:#}")), 300);
+                let from_err = one_line(stderr.trim());
+                let note = state.status_note();
+                let message = if !from_err.is_empty() {
+                    from_err
+                } else if !note.is_empty() {
+                    note
+                } else {
+                    one_line(&format!("{wait_err:#}"))
+                };
+                let message = truncate_bytes(&message, 300);
                 return Err(anyhow!("{}: {}", self.bin, message));
             }
         }
-        let final_text = clean_generated(state.best_text());
+        let chosen = if self.json_answer {
+            json_answer(&state)
+        } else {
+            state.best_text().to_string()
+        };
+        let final_text = clean_generated(&chosen);
         if final_text.is_empty() {
             return Err(anyhow!("{} returned no text", self.bin));
         }

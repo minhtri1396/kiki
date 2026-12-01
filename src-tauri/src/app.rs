@@ -47,6 +47,10 @@ pub fn launch(options: Options) -> Result<()> {
 
     app.run(move |_handle, event| {
         if let RunEvent::Exit = event {
+            // A review still running would keep its AI tool alive after the window closes.
+            if workspace.server.cancel_agent_review() {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
             let _ = workspace.store.close();
         }
     });

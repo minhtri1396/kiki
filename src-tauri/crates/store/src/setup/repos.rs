@@ -158,6 +158,42 @@ impl Store {
         write_doc(&self.path, &doc)
     }
 
+    /// Records divided mode, Nx services, guides, and per-service guides on one repository.
+    pub fn save_repo_layout(
+        &self,
+        snap: &console::Snapshot,
+        kind: &str,
+        divided: bool,
+        services: &[String],
+        guides: &[String],
+        service_guides: &[console::ServiceGuides],
+    ) -> Result<()> {
+        let _guard = self.lock();
+        if !toolchain::repo_id(kind) {
+            return Err(anyhow!("unknown repository"));
+        }
+        let mut snap = snap.clone();
+        let mut found = false;
+        for repo in snap.repos.iter_mut() {
+            if repo.kind != kind {
+                continue;
+            }
+            repo.divided = divided;
+            repo.services = services.to_vec();
+            repo.guides = guides.to_vec();
+            repo.service_guides = if repo.uses_services() {
+                service_guides.to_vec()
+            } else {
+                Vec::new()
+            };
+            found = true;
+        }
+        if !found {
+            return Err(anyhow!("unknown repository"));
+        }
+        write_repo_files(&self.path, &repos_for_files(&snap))
+    }
+
     /// SaveRepoSparse records the sparse-checkout folder on one repository file.
     /// An empty path clears it. The other repositories keep the path already on them.
     pub fn save_repo_sparse(&self, snap: &console::Snapshot, kind: &str, sparse: &str) -> Result<()> {

@@ -71,7 +71,9 @@ impl CliHost for SystemHost {
                 }
                 if killed.is_none() {
                     if let Some(e) = ctx.err() {
-                        let _ = child.kill();
+                        // Kill the tool and every process it started, so a cancelled review
+                        // does not keep spending tokens in a child of the CLI.
+                        stop_child(&mut child);
                         killed = Some(e);
                     }
                 }
@@ -87,6 +89,39 @@ impl CliHost for SystemHost {
         });
         Ok(CommandRun { stdout, stderr, wait })
     }
+}
+
+/// Stops `child` and any process it has started.
+fn stop_child(child: &mut std::process::Child) {
+    kill_tree(child.id());
+    let _ = child.kill();
+}
+
+/// Sends SIGKILL to `pid` and to the processes it started.
+fn kill_tree(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    if let Ok(output) = Command::new("pgrep").arg("-P").arg(pid.to_string()).output() {
+        if output.status.success() {
+            for line in String::from_utf8_lossy(&output.stdout).lines() {
+                if let Ok(child_pid) = line.trim().parse::<u32>() {
+                    kill_tree(child_pid);
+                }
+            }
+        }
+    }
+    // `pid` is a process this host started, or a child pgrep just reported for it.
+    // SIGKILL cannot be caught. A recycled pid in this window is the same race as `Child::kill`.
+    libc_kill(pid as i32, 9);
+}
+
+fn libc_kill(pid: i32, sig: i32) -> i32 {
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    // SAFETY: `kill` is the POSIX signal function. Callers pass a pid this process started.
+    unsafe { kill(pid, sig) }
 }
 
 /// Maps an exit status to `Ok` or the message shell users know ("exit status 3", "signal: 9").
@@ -135,6 +170,46 @@ mod tests {
     }
 
     #[test]
+    fn cancel_kills_the_process_and_its_children() {
+        let file = std::env::temp_dir().join(format!(
+            "kiki-review-cancel-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_file(&file);
+        let script = format!("sleep 30 & echo $! > '{}'; wait", file.display());
+        let ctx = Ctx::background().with_cancel();
+        let run = SystemHost.start(&ctx, "/tmp", "sh", &["-c".into(), script]).unwrap();
+        let started = std::time::Instant::now();
+        let pid = loop {
+            if let Ok(text) = std::fs::read_to_string(&file) {
+                if let Ok(pid) = text.trim().parse::<i32>() {
+                    if pid > 0 {
+                        break pid;
+                    }
+                }
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "child did not write its pid"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        ctx.cancel();
+        let err = (run.wait)().unwrap_err();
+        assert_eq!(err.downcast_ref::<CtxErr>(), Some(&CtxErr::Canceled), "err = {err}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while process_alive(pid) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!process_alive(pid), "grandchild {pid} was still running");
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
     fn a_finished_context_starts_nothing() {
         let ctx = Ctx::background().with_cancel();
         ctx.cancel();
@@ -152,6 +227,10 @@ mod tests {
             .err()
             .expect("start must fail");
         assert!(err.to_string().starts_with("kiki-no-such-cli: "), "err = {err}");
+    }
+
+    fn process_alive(pid: i32) -> bool {
+        libc_kill(pid, 0) == 0
     }
 
     #[test]

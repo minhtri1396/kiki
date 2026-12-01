@@ -123,6 +123,14 @@ fn applying_feature_implementation_sets_agents_repos_mcp_and_tools() {
             repo["folder"]
         );
     }
+    let website = state["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|repo| repo["kind"] == "website")
+        .unwrap();
+    assert_eq!(website["services"].as_array().unwrap().len(), 2);
+    assert_eq!(website["guides"].as_array().unwrap()[0], "AGENTS.md");
     assert_eq!(state["atlassian"]["enabled"], true);
     assert_eq!(state["atlassian"]["apiTokenSet"], true);
     assert_eq!(state["atlassian"]["jira"]["enabled"], true);

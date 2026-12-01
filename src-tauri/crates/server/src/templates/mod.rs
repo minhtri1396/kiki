@@ -4,6 +4,7 @@
 
 mod apply;
 mod controller;
+mod presets;
 
 pub(crate) use controller::TemplateController;
 
@@ -14,11 +15,20 @@ use serde_json::{json, Value};
 
 use crate::Server;
 
+struct TemplateServiceGuide {
+    service: &'static str,
+    shared: bool,
+}
+
 /// One repository the template sets up. The folder is not part of the template.
 struct TemplateRepo {
     kind: &'static str,
     /// `codegraph` or `obsidian`.
     index: &'static str,
+    divided: bool,
+    services: &'static [&'static str],
+    guides: &'static [&'static str],
+    service_guides: &'static [TemplateServiceGuide],
 }
 
 /// One template shipped with the app.
@@ -34,6 +44,8 @@ struct Template {
     github_cli: bool,
 }
 
+const REPO_GUIDES: &[&str] = &["AGENTS.md"];
+
 /// The setup KIKI already ships for building a feature: the catalog agents, the four repositories,
 /// CodeGraph on the code repositories, Obsidian on the document repository, Atlassian, and GitHub CLI.
 const FEATURE: Template = Template {
@@ -41,10 +53,47 @@ const FEATURE: Template = Template {
     name: "Feature Implementation",
     summary: "The feature team KIKI ships. It creates the requirement, backend, website, and mobile agents, points Backend, Website, and Mobile at CodeGraph and Document at Obsidian, turns on Atlassian for Jira and Confluence, and turns on GitHub CLI for the developers and reviewers.",
     repos: &[
-        TemplateRepo { kind: "backend", index: "codegraph" },
-        TemplateRepo { kind: "website", index: "codegraph" },
-        TemplateRepo { kind: "mobile", index: "codegraph" },
-        TemplateRepo { kind: "document", index: "obsidian" },
+        TemplateRepo {
+            kind: "backend",
+            index: "codegraph",
+            divided: true,
+            services: &[],
+            guides: REPO_GUIDES,
+            service_guides: &[],
+        },
+        TemplateRepo {
+            kind: "website",
+            index: "codegraph",
+            divided: true,
+            services: &["admin", "user"],
+            guides: REPO_GUIDES,
+            service_guides: &[
+                TemplateServiceGuide {
+                    service: "admin",
+                    shared: true,
+                },
+                TemplateServiceGuide {
+                    service: "user",
+                    shared: true,
+                },
+            ],
+        },
+        TemplateRepo {
+            kind: "mobile",
+            index: "codegraph",
+            divided: true,
+            services: &[],
+            guides: REPO_GUIDES,
+            service_guides: &[],
+        },
+        TemplateRepo {
+            kind: "document",
+            index: "obsidian",
+            divided: false,
+            services: &[],
+            guides: REPO_GUIDES,
+            service_guides: &[],
+        },
     ],
     github_agents: &[
         "backend_runner",

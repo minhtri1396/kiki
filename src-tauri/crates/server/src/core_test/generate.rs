@@ -3,6 +3,57 @@
 use super::*;
 
 #[test]
+fn review_rejects_an_unknown_tool_and_an_empty_agent_list() {
+    let app = new_test_server();
+    let (status, body) = call(&app, "POST", "/api/agents/review", r#"{"tool":"vim"}"#);
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("AI Tool is not supported"), "body = {body}");
+    let (status, body) = call(&app, "POST", "/api/agents/review", r#"{"tool":"cursor"}"#);
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("No agents to review."), "body = {body}");
+}
+
+#[test]
+fn draft_rejects_an_empty_prompt_and_an_unknown_tool() {
+    let app = new_test_server();
+    let (status, body) = call(&app, "POST", "/api/agents/draft", r#"{"tool":"cursor","brief":"  "}"#);
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("Enter a prompt first."), "body = {body}");
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/agents/draft",
+        r#"{"tool":"vim","brief":"Write the docs."}"#,
+    );
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("AI Tool is not supported"), "body = {body}");
+}
+
+#[test]
+fn generate_in_the_agent_dialog_uses_the_requested_tool() {
+    let app = new_test_server();
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/generate",
+        r#"{"kind":"prompt","text":"Hello","tool":"vim"}"#,
+    );
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("AI Tool is not supported"), "body = {body}");
+    let (status, body) = call(&app, "POST", "/api/generate", r#"{"kind":"prompt","text":"Hello"}"#);
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("choose an AI Tool for Generate text"), "body = {body}");
+}
+
+#[test]
+fn draft_cancel_is_safe_when_nothing_is_running() {
+    let app = new_test_server();
+    let (status, body) = call(&app, "POST", "/api/agents/draft/cancel", "{}");
+    assert_eq!(status, 200, "status = {status} body = {body}");
+    assert!(!app.cancel_agent_draft());
+}
+
+#[test]
 fn generate_rejects_empty_text() {
     let app = new_test_server();
     let (status, body) = call(&app, "POST", "/api/generate", r#"{"kind":"prompt","text":"  "}"#);

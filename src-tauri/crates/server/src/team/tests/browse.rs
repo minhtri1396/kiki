@@ -36,10 +36,29 @@ fn team_browse_rejects_a_folder_that_is_gone() {
 #[test]
 fn a_second_team_operation_is_refused_while_one_runs() {
     let app = new_team_test_server();
-    let _running = app.team_mu.lock().unwrap();
+    let _running = app.team_mu.write().unwrap();
     let (status, body) = text(app.handle(&get("/api/team/members")));
     assert_eq!(
         (status, body.as_str()),
         (409, "{\"error\":\"Team folder setup is already running.\"}\n")
     );
+}
+
+#[test]
+fn listing_members_runs_beside_another_read() {
+    use std::sync::{Arc, Barrier};
+    let app = new_team_test_server();
+    let gate = Arc::new(Barrier::new(2));
+    let entered = Arc::clone(&gate);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let _reading = app.team_mu.read().unwrap();
+            entered.wait();
+            entered.wait();
+        });
+        gate.wait();
+        let (status, body) = text(app.handle(&get("/api/team/members")));
+        gate.wait();
+        assert_ne!(status, 409, "body = {body}");
+    });
 }

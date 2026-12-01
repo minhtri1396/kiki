@@ -455,7 +455,29 @@ fn a_cli_that_fails_without_output_names_itself() {
         Ok(run)
     });
     let err = generate_text_with(&host, &Ctx::background(), &request(AiTool::Codex, "", "task", "", "x")).unwrap_err();
+    assert_eq!(err.to_string(), "codex: boom");
+}
+
+#[test]
+fn a_cli_that_exits_with_no_output_names_the_exit_status() {
+    let host = FakeHost::new().starting(|_, _, _, _| {
+        let mut run = fake_run("", "");
+        run.wait = Box::new(|| Err(anyhow!("exit status 2")));
+        Ok(run)
+    });
+    let err = generate_text_with(&host, &Ctx::background(), &request(AiTool::Codex, "", "task", "", "x")).unwrap_err();
     assert_eq!(err.to_string(), "codex: exit status 2");
+}
+
+#[test]
+fn a_cli_that_only_reconnects_reports_that_instead_of_the_exit_code() {
+    let host = FakeHost::new().starting(|_, _, _, _| {
+        let mut run = fake_run("{\"type\":\"connection\",\"subtype\":\"reconnecting\"}\n", "");
+        run.wait = Box::new(|| Err(anyhow!("exit status 1")));
+        Ok(run)
+    });
+    let err = generate_text_with(&host, &Ctx::background(), &request(AiTool::Codex, "", "task", "", "x")).unwrap_err();
+    assert_eq!(err.to_string(), "codex: Reconnecting…");
 }
 
 #[test]
@@ -520,6 +542,103 @@ fn input_error_is_detectable() {
     let input = err.downcast_ref::<InputError>().expect("InputError");
     assert_eq!(input.message, "Enter some text first.");
     assert_eq!(err.to_string(), "Enter some text first.");
+}
+
+#[test]
+fn draft_instruction_asks_for_the_tabs_and_keeps_the_prompt() {
+    let setup = "Name: Planner\nCategory: requirement\n\nRepositories:\n- document: Document\n";
+    let text = super::draft_instruction("Write the docs.", setup).unwrap();
+    assert!(
+        text.contains("Write the docs.")
+            && text.contains("Name: Planner")
+            && text.contains("Do not return those")
+            && text.contains("\"worksWith\"")
+            && text.contains("\"mcps\"")
+            && text.contains("Return only a JSON object"),
+        "instruction = {text}"
+    );
+    assert!(
+        super::draft_instruction("  ", setup).is_err(),
+        "an empty prompt was accepted"
+    );
+    let huge = "x".repeat(200_001);
+    let err = super::draft_instruction(&huge, "").unwrap_err();
+    assert_eq!(err.to_string(), "The prompt is too long to write.");
+}
+
+#[test]
+fn review_instruction_names_the_agents_and_asks_for_json() {
+    let bundle = r#"{"agents":[{"id":"requirement_document","prompt":"Write the docs."}]}"#;
+    let text = review_instruction(bundle).unwrap();
+    assert!(
+        text.contains("requirement_document")
+            && text.contains("worksWith")
+            && text.contains("Return only a JSON object")
+            && text.contains("Launch prompt")
+            && text.contains("Write the docs."),
+        "instruction = {text}"
+    );
+    assert!(review_instruction("  ").is_err(), "an empty bundle was accepted");
+    let huge = "x".repeat(300_001);
+    let err = review_instruction(&huge).unwrap_err();
+    assert_eq!(err.to_string(), "The agents are too long to review.");
+}
+
+#[test]
+fn generate_instruction_sends_the_prompt_as_written() {
+    let seen = Arc::new(Mutex::new(String::new()));
+    let got = seen.clone();
+    let host = FakeHost::new().starting(move |_, _, bin, args| {
+        *got.lock().unwrap() = format!("{bin}|{}", args.last().map(String::as_str).unwrap_or(""));
+        Ok(fake_run("All good\n", ""))
+    });
+    let mut done = GenerateEvent::default();
+    generate_instruction_with(
+        &host,
+        &Ctx::background(),
+        AiTool::Cursor,
+        "",
+        "Review these agents.",
+        &mut |event| {
+            if event.r#type == "done" {
+                done = event;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let sent = seen.lock().unwrap().clone();
+    assert!(
+        sent.starts_with("cursor-agent|") && sent.contains("Review these agents."),
+        "sent = {sent}"
+    );
+    assert_eq!(done.text.trim(), "All good");
+}
+
+#[test]
+fn generate_instruction_keeps_the_json_when_the_result_is_a_status() {
+    let stdout = [
+        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Here is the review.\n{\"summary\":\"ok\",\"agents\":[]}"}]}}"#,
+        r#"{"type":"result","subtype":"success","result":"Finished."}"#,
+    ]
+    .join("\n");
+    let host = FakeHost::new().starting(move |_, _, _, _| Ok(fake_run(&stdout, "")));
+    let mut done = GenerateEvent::default();
+    generate_instruction_with(
+        &host,
+        &Ctx::background(),
+        AiTool::Cursor,
+        "",
+        "Review these agents.",
+        &mut |event| {
+            if event.r#type == "done" {
+                done = event;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(done.text.contains("\"agents\""), "done = {}", done.text);
 }
 
 #[test]

@@ -23,7 +23,9 @@ impl Controller for GenerateController {
     fn register(router: &mut Router<Server>) {
         router.api("POST /api/generate/preview", |server, req| {
             let body: GenerateBody = read_json(req)?;
-            let (tool, model) = server.generate_choice().map_err(|e| choice_error(&e))?;
+            let (tool, model) = server
+                .generate_tool(&body.tool, &body.model)
+                .map_err(|e| choice_error(&e))?;
             let request = body.request(tool, &model);
             let command = console::preview_command(
                 tool,
@@ -42,7 +44,9 @@ impl Controller for GenerateController {
         router.api("POST /api/generate", |server, req| {
             let body: GenerateBody = read_json(req)?;
             console::rewrite_prompt(body.kind.trim(), &body.subject, &body.text, body.context()).or_status(400)?;
-            let (tool, model) = server.generate_choice().map_err(|e| choice_error(&e))?;
+            let (tool, model) = server
+                .generate_tool(&body.tool, &body.model)
+                .map_err(|e| choice_error(&e))?;
             let ctx = req.ctx.with_timeout(Duration::from_secs(120));
             let reply = Response::stream(200, "application/x-ndjson", move |w: &mut dyn Write| {
                 stream_rewrite(w, &ctx, &body.request(tool, &model));
@@ -65,6 +69,9 @@ struct GenerateBody {
     peer: String,
     when: String,
     send: String,
+    /// Set by the agent dialog. Empty means the AI Tool saved for Generate text.
+    tool: String,
+    model: String,
 }
 
 impl GenerateBody {
@@ -141,6 +148,17 @@ fn choice_error(err: &anyhow::Error) -> ApiError {
 }
 
 impl Server {
+    /// The tool for one rewrite. A tool on the request wins. Otherwise the Settings choice is used.
+    pub(crate) fn generate_tool(&self, tool_id: &str, model_id: &str) -> Result<(AiTool, String)> {
+        if tool_id.trim().is_empty() {
+            return self.generate_choice();
+        }
+        let tool = console::parse_tool(tool_id)?;
+        let model = console::resolve_model(&self.model_catalog(), tool, model_id.trim())
+            .unwrap_or_else(|_| model_id.trim().to_string());
+        Ok((tool, model))
+    }
+
     /// The AI tool and model chosen for Generate text.
     pub(crate) fn generate_choice(&self) -> Result<(AiTool, String)> {
         let snap = self.load()?;

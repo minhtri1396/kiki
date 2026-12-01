@@ -21,6 +21,10 @@ pub(crate) struct AgentController;
 
 impl Controller for AgentController {
     fn register(router: &mut Router<Server>) {
+        router.api("POST /api/agents/review/cancel", super::review::cancel_review);
+        router.api("POST /api/agents/review", super::review::review);
+        router.api("POST /api/agents/draft/cancel", super::draft::cancel_draft);
+        router.api("POST /api/agents/draft", super::draft::draft);
         router.api("GET /api/agents/{id}", |server, req| {
             Ok(write_json(
                 200,

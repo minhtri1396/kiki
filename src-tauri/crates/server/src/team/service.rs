@@ -170,7 +170,7 @@ impl Server {
     /// The members of a team folder: `path` when the caller names one, otherwise the saved folder (and then
     /// also which members differ from this app).
     pub(crate) fn team_members(&self, path_query: &str) -> ApiResult<Value> {
-        let _guard = self.begin_team()?;
+        let _guard = self.begin_team_read()?;
         let mut team = path_query.trim().to_string();
         if team.is_empty() {
             team = self.store.team_folder().or_status(500)?.path;
@@ -196,7 +196,7 @@ impl Server {
 
     /// This app, the user's folder and (when named) one member's folder, side by side.
     pub(crate) fn team_compare(&self, member_name: &str) -> ApiResult<Value> {
-        let _guard = self.begin_team()?;
+        let _guard = self.begin_team_read()?;
         let cfg = self.configured_team()?;
         let local = self.agent_dir().or_status(500)?;
         let app = agent_views(&local).or_status(500)?;
@@ -225,7 +225,7 @@ impl Server {
 
     /// The text diff of one agent or repository between this app and a member's folder.
     pub(crate) fn team_diff(&self, folder: &str, id: &str, part: &str) -> ApiResult<Value> {
-        let _guard = self.begin_team()?;
+        let _guard = self.begin_team_read()?;
         let (folder, id, part) = (folder.trim(), id.trim(), part.trim());
         if folder.is_empty() || id.is_empty() {
             return Err(ApiError::new(400, "Choose a file to compare."));

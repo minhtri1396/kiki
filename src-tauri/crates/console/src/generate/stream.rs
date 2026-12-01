@@ -109,6 +109,20 @@ impl StreamState {
                 }
                 Vec::new()
             }
+            "system" | "connection" | "retry" => {
+                let line = match (event.kind.as_str(), event.subtype.as_str()) {
+                    ("system", "init") => "Started.\n",
+                    ("connection", "reconnecting") => "Reconnecting…\n",
+                    ("connection", "reconnected") => "Reconnected.\n",
+                    ("retry", _) => "Retrying…\n",
+                    _ => "",
+                };
+                if line.is_empty() {
+                    Vec::new()
+                } else {
+                    grow(&mut self.thinking, line, "think")
+                }
+            }
             _ => Vec::new(),
         }
     }
@@ -148,6 +162,11 @@ impl StreamState {
         pieces
     }
 
+    /// Status and thinking text, as one line, for an error when the model never answered.
+    pub(super) fn status_note(&self) -> String {
+        one_line(&self.thinking)
+    }
+
     /// The text the model produced: the final result, else the streamed answer, else any plain output.
     pub(super) fn best_text(&self) -> &str {
         [&self.final_text, &self.assistant, &self.plain]
@@ -156,6 +175,16 @@ impl StreamState {
             .find(|text| !text.is_empty())
             .unwrap_or("")
     }
+}
+
+/// The review object. A CLI result is sometimes a status line, while the JSON was streamed as the answer.
+pub(super) fn json_answer(state: &StreamState) -> String {
+    for text in [&state.final_text, &state.assistant, &state.plain] {
+        if text.contains("\"agents\"") {
+            return (*text).clone();
+        }
+    }
+    state.best_text().to_string()
 }
 
 /// Reads one line: the trailing `\n` (and a `\r` before it) are dropped. `None` ends the scan,
@@ -230,6 +259,8 @@ pub(super) struct Outcome {
     pub(super) state: StreamState,
     /// How the process ended, when it ended badly.
     pub(super) wait_err: Option<anyhow::Error>,
+    /// What the CLI wrote to stderr. Shown when it exited without an answer.
+    pub(super) stderr: String,
 }
 
 /// Reads both streams until they close, hands every log event to `sink` one at a time, then waits for the process.
@@ -242,7 +273,7 @@ pub(super) fn read_output(run: CommandRun, sink: &mut dyn GenerateSink) -> Outco
     let stop_ref = &stop;
     let tx_out = tx.clone();
     let tx_err = tx;
-    let state = std::thread::scope(|s| {
+    let (state, stderr_text) = std::thread::scope(|s| {
         let out_handle = s.spawn(move || {
             let mut state = StreamState::default();
             read_generate_lines(stdout, &mut state, &stop_ref[0], &|ev| {
@@ -250,10 +281,13 @@ pub(super) fn read_output(run: CommandRun, sink: &mut dyn GenerateSink) -> Outco
             });
             state
         });
-        s.spawn(move || {
+        let err_handle = s.spawn(move || {
+            let logged = std::sync::Mutex::new(String::new());
             read_plain_log(stderr, &stop_ref[1], &|ev| {
+                logged.lock().unwrap_or_else(|err| err.into_inner()).push_str(&ev.text);
                 let _ = tx_err.send((1, ev));
             });
+            logged.into_inner().unwrap_or_else(|err| err.into_inner())
         });
         for (id, ev) in rx {
             if stop[id].load(Ordering::SeqCst) {
@@ -263,11 +297,15 @@ pub(super) fn read_output(run: CommandRun, sink: &mut dyn GenerateSink) -> Outco
                 stop[id].store(true, Ordering::SeqCst);
             }
         }
-        out_handle.join().unwrap_or_default()
+        (
+            out_handle.join().unwrap_or_default(),
+            err_handle.join().unwrap_or_default(),
+        )
     });
     Outcome {
         state,
         wait_err: wait().err(),
+        stderr: stderr_text,
     }
 }
 
@@ -334,6 +372,21 @@ mod tests {
         assert_eq!(logged(&mut state, &line("Clearer")), ["text:er"]);
         assert!(logged(&mut state, &line("Clearer")).is_empty());
         assert!(logged(&mut state, &line("Clear")).is_empty());
+    }
+
+    #[test]
+    fn connection_events_are_shown_while_the_model_has_not_answered() {
+        let mut state = StreamState::default();
+        assert_eq!(
+            logged(&mut state, r#"{"type":"system","subtype":"init"}"#),
+            ["think:Started.\n"]
+        );
+        assert_eq!(
+            logged(&mut state, r#"{"type":"connection","subtype":"reconnecting"}"#),
+            ["think:Reconnecting…\n"]
+        );
+        assert_eq!(state.status_note(), "Started. Reconnecting…");
+        assert!(state.best_text().is_empty());
     }
 
     #[test]
