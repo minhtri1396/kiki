@@ -2,6 +2,7 @@
   "name": "kiki",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Desktop app for setting up and running a team of AI agents",
   "scripts": {
     "tauri": "tauri",
