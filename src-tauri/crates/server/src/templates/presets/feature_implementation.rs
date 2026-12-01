@@ -2,8 +2,8 @@
 
 use std::fs;
 
-use anyhow::Result;
 use super::agent_path;
+use anyhow::Result;
 
 const FILES: &[(&str, &str)] = &[
     (
@@ -48,6 +48,29 @@ fn not_exist(err: &std::io::Error) -> bool {
     err.kind() == std::io::ErrorKind::NotFound
 }
 
+pub fn install(dir: &str) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    for (rel, text) in FILES {
+        let (category, file) = rel
+            .split_once('/')
+            .ok_or_else(|| anyhow::anyhow!("preset agent path {rel} is invalid"))?;
+        let path = agent_path(dir, category, file);
+        if let Some(parent) = std::path::Path::new(&path).parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::metadata(&path) {
+            Ok(_) => continue,
+            Err(err) if not_exist(&err) => {
+                let tmp = format!("{path}.tmp");
+                fs::write(&tmp, text)?;
+                fs::rename(&tmp, &path)?;
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::install;
@@ -75,27 +98,4 @@ mod tests {
         let count = count_md(&agents);
         assert_eq!(count, 9, "expected nine preset agent files");
     }
-}
-
-pub fn install(dir: &str) -> Result<()> {
-    fs::create_dir_all(dir)?;
-    for (rel, text) in FILES {
-        let (category, file) = rel
-            .split_once('/')
-            .ok_or_else(|| anyhow::anyhow!("preset agent path {rel} is invalid"))?;
-        let path = agent_path(dir, category, file);
-        if let Some(parent) = std::path::Path::new(&path).parent() {
-            fs::create_dir_all(parent)?;
-        }
-        match fs::metadata(&path) {
-            Ok(_) => continue,
-            Err(err) if not_exist(&err) => {
-                let tmp = format!("{path}.tmp");
-                fs::write(&tmp, text)?;
-                fs::rename(&tmp, &path)?;
-            }
-            Err(err) => return Err(err.into()),
-        }
-    }
-    Ok(())
 }

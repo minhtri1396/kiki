@@ -12,6 +12,13 @@ concurrency:
   group: trivy-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   scan:
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/trivy-reusable.yml

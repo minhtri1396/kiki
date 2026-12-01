@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  security-events: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -16,6 +17,9 @@ concurrency:
 
 jobs:
   trivy:
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/trivy-reusable.yml
 
   build:
