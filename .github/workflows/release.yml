@@ -92,7 +92,7 @@ jobs:
           npm run build -- --config "{\"version\":\"${version}\"}"
 
       - name: Install Trivy CLI
-        uses: aquasecurity/setup-trivy@v0.2.1
+        uses: aquasecurity/setup-trivy@v0.3.1
 
       - name: Scan and collect macOS artifacts
         if: matrix.platform == 'macos'
