@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  security-events: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -16,6 +17,9 @@ concurrency:
 
 jobs:
   trivy:
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/trivy-reusable.yml
 
   build:
@@ -40,7 +44,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Pre-build security scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
