@@ -73,6 +73,22 @@ fn spawn_error(bin: &str, dir: &str, e: &std::io::Error) -> CommandError {
     }
 }
 
+/// Linux returns ETXTBSY when a test executes a script it just wrote.
+fn spawn_ready(cmd: &mut Command) -> std::io::Result<Child> {
+    const ATTEMPTS: u32 = 8;
+    let mut attempt = 0;
+    loop {
+        match cmd.spawn() {
+            Ok(child) => return Ok(child),
+            Err(err) if err.kind() == ErrorKind::ExecutableFileBusy && attempt + 1 < ATTEMPTS => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(20 * u64::from(attempt)));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
 /// Starts `bin args` in `dir` with the command PATH; returns the child and the read end of its combined output.
 fn spawn(bin: &str, args: &[String], dir: &str) -> Result<(Child, std::io::PipeReader), CommandError> {
     let (reader, writer) = std::io::pipe().map_err(|e| CommandError(e.to_string()))?;
@@ -84,7 +100,7 @@ fn spawn(bin: &str, args: &[String], dir: &str) -> Result<(Child, std::io::PipeR
     }
     cmd.env("PATH", path_value());
     cmd.stdin(Stdio::null()).stdout(writer).stderr(writer2);
-    let child = cmd.spawn().map_err(|e| spawn_error(bin, dir, &e))?;
+    let child = spawn_ready(&mut cmd).map_err(|e| spawn_error(bin, dir, &e))?;
     // Drop the Command so the parent's copies of the pipe's write end close.
     drop(cmd);
     Ok((child, reader))
