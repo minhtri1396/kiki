@@ -9,7 +9,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  workflows: write
 
 jobs:
   automerge:
@@ -31,5 +30,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh pr merge --auto --squash "${{ github.event.pull_request.html_url }}"
-          echo "Auto-merge enabled for PR #${{ github.event.pull_request.number }} (${{ steps.metadata.outputs.update-type }})." >> "$GITHUB_STEP_SUMMARY"
+          url="${{ github.event.pull_request.html_url }}"
+          if out=$(gh pr merge --auto --squash "$url" 2>&1); then
+            echo "$out"
+            echo "Auto-merge enabled for PR #${{ github.event.pull_request.number }} (${{ steps.metadata.outputs.update-type }})." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "$out"
+          # GITHUB_TOKEN cannot approve a merge that edits workflow files.
+          if grep -F 'without `workflows` permission' <<<"$out"; then
+            echo "Auto-merge skipped: this PR edits a workflow file, so it needs a manual merge." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit 1
