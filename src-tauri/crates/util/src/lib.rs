@@ -117,6 +117,23 @@ pub fn run_output(ctx: &Ctx, cmd: &mut Command) -> std::io::Result<Output> {
     run_with_input(ctx, cmd, None)
 }
 
+/// Spawns `cmd`, retrying when Linux reports the binary is busy (`ETXTBSY`).
+/// A script written and executed in the same test hits this on GitHub runners.
+fn spawn_child(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+    const ATTEMPTS: u32 = 8;
+    let mut attempt = 0;
+    loop {
+        match cmd.spawn() {
+            Ok(child) => return Ok(child),
+            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt + 1 < ATTEMPTS => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(20 * u64::from(attempt)));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
 /// Like [`run_output`] but writes `input` to the child's stdin first.
 pub fn run_with_input(ctx: &Ctx, cmd: &mut Command, input: Option<&[u8]>) -> std::io::Result<Output> {
     if let Some(e) = ctx.err() {
@@ -124,7 +141,7 @@ pub fn run_with_input(ctx: &Ctx, cmd: &mut Command, input: Option<&[u8]>) -> std
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
-    let mut child = cmd.spawn()?;
+    let mut child = spawn_child(cmd)?;
     if let Some(data) = input {
         if let Some(mut stdin) = child.stdin.take() {
             let data = data.to_vec();
