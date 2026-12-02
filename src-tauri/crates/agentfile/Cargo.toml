@@ -10,7 +10,6 @@ anyhow.workspace = true
 kiki-util.workspace = true
 kiki-agentdef.workspace = true
 kiki-aitool.workspace = true
-kiki-console.workspace = true
 kiki-yaml.workspace = true
 
 [dev-dependencies]

@@ -7,7 +7,7 @@ use std::path::Path;
 fn save_rewrites_file_and_moves_category() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "backend_runner");
     let mut next = current.clone();
     next.id = "backend_builder".into();
@@ -42,7 +42,7 @@ fn save_rewrites_file_and_moves_category() {
         "- backend_reviewer\n",
         "- website_runner\n",
         "Custom prompt line.\n",
-        "**Merge rights:**",
+        "Runner prompt line.\n",
     ] {
         assert!(text.contains(want), "missing {want:?} in\n{text}");
     }
@@ -60,7 +60,7 @@ fn save_rewrites_file_and_moves_category() {
 fn save_keeps_handoffs() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_document");
     let mut next = current.clone();
     next.works_with = vec![Collaborator {
@@ -131,7 +131,7 @@ fn save_keeps_handoffs() {
 fn save_keeps_mcp_and_tool_notes() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_document");
     assert!(
         current.mcps.is_empty() && current.tools.is_empty(),
@@ -208,7 +208,7 @@ fn save_keeps_mcp_and_tool_notes() {
 fn save_keeps_readonly_repository() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_planner");
     let mut next = current.clone();
     next.repos = vec![
@@ -252,7 +252,7 @@ fn save_keeps_readonly_repository() {
 fn save_rejects_condition_without_message() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_document");
     let mut next = current.clone();
     next.works_with = vec![Collaborator {
@@ -272,7 +272,7 @@ fn save_rejects_condition_without_message() {
 fn save_keeps_repository_guide() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_document");
     let mut next = current.clone();
     next.repos = vec![Repository {
@@ -324,7 +324,7 @@ fn save_keeps_repository_guide() {
 fn save_rejects_loop_limit_outside_range() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_document");
     let mut next = current.clone();
     for limit in [-1, MAX_HANDOFF_LOOPS + 1] {
@@ -358,7 +358,7 @@ fn save_rejects_loop_limit_outside_range() {
 fn handoff_without_reply_does_not_report_back() {
     let td = tmp();
     let dir = agents_dir(&td);
-    install_missing(&dir, "cursor").unwrap();
+    seed(&dir);
     let current = find_ok(&dir, "requirement_document");
     let mut next = current.clone();
     next.works_with = vec![Collaborator {

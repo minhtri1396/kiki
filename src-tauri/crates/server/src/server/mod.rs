@@ -30,7 +30,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use anyhow::Result;
 
 use kiki_agentfile as agentfile;
-use kiki_guard::Binding;
 use kiki_jobs::Manager;
 use kiki_mcp as mcp;
 use kiki_orca::Client;
@@ -66,13 +65,12 @@ pub type BranchNamerFn = Arc<dyn Fn(&Ctx, kiki_aitool::AiTool, &str, &str) -> Re
 /// Opens a page in the system browser.
 pub type BrowserFn = Arc<dyn Fn(&str) -> Result<()> + Send + Sync>;
 
-/// What guardrails know: the home they are installed for, the address of the running app, and the folders
-/// each running agent may touch.
+/// What guardrails know: the home they are installed for and the address of the running app. The folders each
+/// running agent may touch are kept in the store.
 #[derive(Default)]
 pub struct GuardState {
     pub home: String,
     pub url: String,
-    pub bindings: Vec<Binding>,
 }
 
 /// Serves the console. Share it as `Arc<Server>`; every method takes `&self`.

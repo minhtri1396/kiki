@@ -3,15 +3,15 @@
 
 use crate::backend::Backend;
 use crate::cleanup::{Cleanup, TaskScope};
-use crate::launch::{LaunchSpec, Launcher};
+use crate::launch::{FeatureSpec, LaunchSpec, Launcher};
 use crate::terminal::{TerminalView, Terminals};
 use crate::transport::{FnTransport, RuntimeFn, RuntimeTransport, SocketTransport};
 use anyhow::Result;
 use kiki_util::Ctx;
 use std::sync::Arc;
 
-/// Called with the folder an agent will run in, before that agent starts.
-pub type WorktreeFn = Arc<dyn Fn(&str) + Send + Sync>;
+/// Called with the folder an agent will run in, before that agent starts. An error stops the launch.
+pub type WorktreeFn = Arc<dyn Fn(&str) -> Result<()> + Send + Sync>;
 
 /// Client talks to the local Orca CLI.
 #[derive(Clone, Default)]
@@ -20,7 +20,8 @@ pub struct Client {
     pub dir: String,
     /// Env is added to the environment of Orca commands (`KEY=VALUE` entries).
     pub env: Vec<String>,
-    /// OnWorktree is called with the folder an agent will run in, before that agent starts.
+    /// OnWorktree is called with the folder an agent will run in, before that agent starts. When it fails the
+    /// agent is not started.
     pub on_worktree: Option<WorktreeFn>,
     /// Runtime answers an Orca runtime method. When unset, the local Orca app is used.
     pub runtime: Option<RuntimeFn>,
@@ -47,16 +48,8 @@ impl Client {
     }
 
     /// Opens one repository in its Orca project and returns the task worktree created from that git repo.
-    pub fn ensure_task_worktree(
-        &self,
-        ctx: &Ctx,
-        root: &str,
-        project: &str,
-        group: &str,
-        name: &str,
-        branch: &str,
-    ) -> Result<String> {
-        Launcher::new(self).ensure_task_worktree(ctx, root, project, group, name, branch)
+    pub fn ensure_task_worktree(&self, ctx: &Ctx, root: &str, project: &str, feature: &FeatureSpec) -> Result<String> {
+        Launcher::new(self).ensure_task_worktree(ctx, root, project, feature)
     }
 
     /// ReadTerminal reads what an Orca terminal is showing, and whether it is still running.
@@ -74,8 +67,7 @@ impl Client {
         Terminals::new(self.backend().cli).send_text(ctx, handle, text)
     }
 
-    /// RemoveTask closes the task's agent terminals and removes its worktrees.
-    /// The group folder and repo projects stay when another task in the group still uses them.
+    /// RemoveTask closes the task's agent terminals and removes its worktrees. The folder and the projects stay.
     pub fn remove_task(&self, ctx: &Ctx, scope: &TaskScope) -> Result<()> {
         Cleanup::new(self.backend()).remove_task(ctx, scope)
     }
@@ -93,11 +85,10 @@ impl Client {
     }
 
     /// Tells the owner of `on_worktree` which folder an agent is about to run in.
-    pub(crate) fn note_worktree(&self, path: &str) {
-        if let Some(f) = &self.on_worktree {
-            if !path.trim().is_empty() {
-                f(path);
-            }
+    pub(crate) fn note_worktree(&self, path: &str) -> Result<()> {
+        match &self.on_worktree {
+            Some(f) if !path.trim().is_empty() => f(path),
+            _ => Ok(()),
         }
     }
 }

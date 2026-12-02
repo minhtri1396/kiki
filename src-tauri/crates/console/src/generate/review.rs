@@ -24,7 +24,7 @@ KIKI writes these sections from the setup below. The repositories list has each 
 - MCP servers. KIKI lists each server and the board, space, and parent page saved on it. The description should say how the agent uses the server, not repeat the board, space, or parent page.
 - Tools. KIKI lists each tool the agent may run. A field should not repeat that the tool is available.
 - Startup. When another agent in this list names this agent in worksWith, a task that turns both on tells this agent to wait and do no work until that request arrives. Say so in startup only when the user's text currently says the opposite. Otherwise, a user message is the task, and an empty launch follows the startup behavior and waits. Startup must not contradict that.
-- Required inputs. KIKI lists every input marked required and tells the agent to ask for any the task omitted. Do not repeat that instruction in the role.
+- Input check. When the user gives none of the inputs, KIKI tells the agent to ask the user to confirm which inputs to give. Do not repeat that instruction in the role or the startup.
 - Questions. KIKI explains how to ask the user with a questions block. Do not repeat that format in a field.
 - Placeholders. In the agent document, KIKI replaces \"the `Folder root:` line in the launch prompt\" with the folder root, \"its absolute path is the `Setup file:` line in the launch prompt\" with the setup file path, and `<ws>` with the workspace id. Do not write those paths into the fields.
 
@@ -47,7 +47,7 @@ Return only a JSON object, with no markdown fence. Escape quotes and newlines in
         \"role\": \"string\",
         \"principles\": \"string\",
         \"startup\": \"string\",
-        \"inputs\": [{\"name\": \"\", \"description\": \"\", \"defaultValue\": \"\", \"required\": false}],
+        \"inputs\": [{\"name\": \"\", \"description\": \"\", \"defaultValue\": \"\"}],
         \"outputs\": [{\"name\": \"\", \"description\": \"\"}]
       },
       \"repos\": [{\"kind\": \"\", \"description\": \"\", \"readonly\": false}],

@@ -113,8 +113,12 @@ esac
         .unwrap();
     let raw = std::fs::read_to_string(&log).unwrap();
     assert!(
-        raw.contains("terminal send --terminal term_a --enter --wait-submit 8 --json"),
+        raw.contains("terminal send --terminal term_a --enter --json"),
         "args =\n{raw}"
+    );
+    assert!(
+        !raw.contains("--wait-submit"),
+        "Enter alone must not use --wait-submit:\n{raw}"
     );
 }
 

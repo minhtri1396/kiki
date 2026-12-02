@@ -25,7 +25,7 @@ pub(crate) fn task_test_server(adjust: impl FnOnce(ServerBuilder) -> ServerBuild
     let db = store::open(&format!("{root}/.kiki/kiki.yaml")).unwrap();
     crate::test_repos::seed_builtin_repos(&db);
     let dir = agentfile::resolve(&root, "").unwrap();
-    agentfile::install_missing(&dir, "cursor").unwrap();
+    crate::templates::presets::install_agents("feature-implementation", &dir).unwrap();
     let home = format!("{root}/home");
     let builder = Server::builder(root, Arc::new(db), orca::Client::default(), Arc::new(Manager::new())).mcp_home(home);
     (adjust(builder).build(), tmp)

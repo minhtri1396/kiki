@@ -18,8 +18,15 @@ pub struct AskQuestion {
     pub prompt: String,
     pub detail: String,
     pub options: Vec<String>,
-    /// An answer the agent suggests. Empty when it has none.
+    /// An answer the agent suggests. Empty when it has none. For a multi question it lists
+    /// the suggested options, separated by `;`.
     pub suggestion: String,
+    /// The user may choose any number of the options, or none.
+    pub multi: bool,
+    /// The user may leave the typed answer empty.
+    pub optional: bool,
+    /// Each option is a field name with its own box. The user fills the ones they want.
+    pub fields: bool,
 }
 
 /// TaskRun is one agent's Orca terminal for a task.
@@ -44,6 +51,8 @@ pub struct TaskRun {
     pub started_at: String,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
+    /// The summary the agent wrote when it finished its work. Empty until it has finished.
+    pub result: String,
 }
 
 /// What one Orca poll found for an agent's terminal. Build it with [`RunUpdate::new`] and add the
@@ -60,6 +69,7 @@ pub struct RunUpdate<'a> {
     pub ask_prompt: &'a str,
     pub ask_options: &'a [String],
     pub ask_questions: &'a [AskQuestion],
+    pub result: &'a str,
 }
 
 impl<'a> RunUpdate<'a> {
@@ -73,6 +83,7 @@ impl<'a> RunUpdate<'a> {
             ask_prompt: "",
             ask_options: &[],
             ask_questions: &[],
+            result: "",
         }
     }
 
@@ -92,6 +103,12 @@ impl<'a> RunUpdate<'a> {
     /// The questions block the agent is waiting on. Ignored while the phase is `Doing`.
     pub fn questions(mut self, questions: &'a [AskQuestion]) -> RunUpdate<'a> {
         self.ask_questions = questions;
+        self
+    }
+
+    /// The summary of the finished work. Ignored while the phase is `Doing`.
+    pub fn result(mut self, result: &'a str) -> RunUpdate<'a> {
+        self.result = result;
         self
     }
 }
@@ -132,10 +149,15 @@ impl Store {
         if update.task_id.is_empty() || agent_id.is_empty() || status.is_empty() {
             return Err(TaskError::new("Orca did not return a terminal for the agent.").into());
         }
-        let (ask_prompt, ask_options, ask_questions) = if update.phase == RunPhase::Doing {
-            ("", &[][..], &[][..])
+        let (ask_prompt, ask_options, ask_questions, result) = if update.phase == RunPhase::Doing {
+            ("", &[][..], &[][..], "")
         } else {
-            (update.ask_prompt, update.ask_options, update.ask_questions)
+            (
+                update.ask_prompt,
+                update.ask_options,
+                update.ask_questions,
+                update.result,
+            )
         };
         let task_id = update.task_id;
         self.with_db(|db| {
@@ -143,6 +165,7 @@ impl Store {
             let tasks = TaskRepo::new(db);
             runs.update_log(task_id, agent_id, status, update.log, &now())?;
             runs.set_question(task_id, agent_id, ask_prompt, ask_options, ask_questions)?;
+            runs.set_result(task_id, agent_id, result)?;
             if let Some(current) = tasks.agent_status(task_id, agent_id)? {
                 let next = current.on_run_update(update.phase);
                 if next != current {

@@ -107,11 +107,12 @@ impl Decision {
     }
 }
 
-/// An agent KIKI started in a worktree.
+/// An agent KIKI started in a worktree. `task_id` is the task it works for; empty outside a task.
 /// `read_only` means that worktree belongs to a repository the agent must not change.
 /// `services` are the Nx projects selected for that repository. Empty adds no service limit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Binding {
+    pub task_id: String,
     pub agent_id: String,
     pub worktree: String,
     pub read_only: bool,
@@ -123,6 +124,8 @@ pub struct Binding {
 pub struct Query {
     pub cwd: String,
     pub agent: String,
+    /// The task the agent works for (`KIKI_TASK`); empty outside a task.
+    pub task: String,
     pub bindings: Vec<Binding>,
     pub policies: Vec<Policy>,
     pub workspace: Vec<String>,

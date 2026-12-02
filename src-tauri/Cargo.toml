@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/aitool", "crates/yaml", "crates/util", "crates/agents", "crates/guard", "crates/mcp", "crates/orca", "crates/teamfolder", "crates/toolchain", "crates/tools", "crates/agentdef", "crates/console", "crates/gitignore", "crates/jobs", "crates/store", "crates/agentfile", "crates/server"]
+members = [".", "crates/aitool", "crates/yaml", "crates/util", "crates/guard", "crates/mcp", "crates/orca", "crates/teamfolder", "crates/toolchain", "crates/tools", "crates/agentdef", "crates/console", "crates/gitignore", "crates/jobs", "crates/store", "crates/agentfile", "crates/server"]
 resolver = "2"
 
 [workspace.package]
@@ -27,7 +27,6 @@ tempfile = "3"
 kiki-aitool = { path = "crates/aitool" }
 kiki-yaml = { path = "crates/yaml" }
 kiki-util = { path = "crates/util" }
-kiki-agents = { path = "crates/agents" }
 kiki-guard = { path = "crates/guard" }
 kiki-mcp = { path = "crates/mcp" }
 kiki-orca = { path = "crates/orca" }

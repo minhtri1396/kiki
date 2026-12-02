@@ -237,7 +237,9 @@ fn obsidian_check_falls_back_when_the_named_vault_hangs() {
         f.write_all(body.as_bytes()).unwrap();
     }
     let mut manager = Manager::new();
-    manager.env.obsidian_call_timeout = Duration::from_millis(200);
+    // A script written in this test can take a few hundred milliseconds to start.
+    // The deadline has to outlast that start, and still stop `sleep 30`.
+    manager.env.obsidian_call_timeout = Duration::from_secs(2);
     let script_for_lookup = script.clone();
     manager.env.look_path = Arc::new(move |name: &str| {
         if name != "obsidian" {

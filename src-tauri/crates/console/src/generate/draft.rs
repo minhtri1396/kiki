@@ -11,7 +11,7 @@ const DRAFT_RULES: &str = "\
 You are filling the tabs of one agent in KIKI from a prompt the user wrote. The user already entered the AI tool, model, name, category, and description. Do not return those.
 
 Fill only these tabs.
-Prompt. role is who the agent is and what it produces. principles are the rules it follows on every task. startup is what it does before the user has given a task. inputs are things the user can give: required means the agent asks when a task leaves that input out, and otherwise defaultValue is used. outputs are what the agent reports when the work is done.
+Prompt. role is who the agent is and what it produces. principles are the rules it follows on every task. startup is what it does before the user has given a task. inputs are things the user can give: defaultValue is used when the user leaves that input empty. outputs are what the agent reports when the work is done.
 Repositories. Each kind must be one listed below. description is what the agent does in that repository. Do not restate its folder, guide files, or index. readonly true means the agent may read that repository and must not change it.
 Agents Coordination. Each id must be another agent listed below. Every message needs when, a condition this agent can observe, and send, the content it sends. reply is what the other agent reports back. Leave reply empty when no report is needed. maxLoops is the most round trips, from 1 to 20, and only when reply is set. Otherwise maxLoops is 0.
 Connections. mcps are MCP servers listed below. description says how the agent uses that server. tools are tools listed below. A tool entry is only its id.
@@ -25,7 +25,7 @@ Return only a JSON object, with no markdown fence.
     \"role\": \"\",
     \"principles\": \"\",
     \"startup\": \"\",
-    \"inputs\": [{\"name\": \"\", \"description\": \"\", \"defaultValue\": \"\", \"required\": false}],
+    \"inputs\": [{\"name\": \"\", \"description\": \"\", \"defaultValue\": \"\"}],
     \"outputs\": [{\"name\": \"\", \"description\": \"\"}]
   },
   \"repos\": [{\"kind\": \"\", \"description\": \"\", \"readonly\": false}],

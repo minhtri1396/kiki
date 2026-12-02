@@ -20,7 +20,7 @@ pub use classify::classify;
 pub use command::hook_command;
 pub use dialect::{dialect, HookDialect, HookLayout};
 pub use endpoint::{listen_url, load, publish, Endpoint};
-pub use hook::{gate, reduce, run};
+pub use hook::{gate, reduce, run, Who};
 pub use install::{hooks_ready, install, install_tool, remove, remove_tool};
 pub use policy::{inside, resolve, Binding, Decision, Policy, Query, Resolution, Status, Target, TargetKind};
 pub use reply::reply;

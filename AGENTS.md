@@ -37,6 +37,8 @@ codegraph sync .
 
 Commit `.codegraph/.gitignore` only. Leave the database, sockets, and logs untracked.
 
+Then run every check in "Verify". Run them after each code change, before you tell the user that the work is done. Do not skip them for a small change, a rename, a change to a test, a change in `src/`, or a change to a template agent file. Fix each failure and run all the checks again. If a check cannot run, say which one and why. Do not report the work as done until all of them pass.
+
 ## AI tools
 
 Cursor, Claude, Codex, and Gemini are the AI tools an agent can run. Adding another tool means doing all of the following in code before that agent can start. Do not enforce any of it by telling the model in the launch prompt.
@@ -49,14 +51,20 @@ A new AI tool is not done until its MCP install, tool check, and both hook sides
 
 ## Layout
 
-Tauri v2 project. `src/` is the web UI (`index.html`, `app.css`, `app.js`, `transport.js`). `src-tauri/` is the Rust side and a Cargo workspace: the `kiki` package (`src-tauri/src`: `cli`, `bootstrap`, `app`, `ipc` for the Tauri command, `http_adapter` for the loopback server, `menu`, `window`) and the libraries in `src-tauri/crates/`. `crates/server` is the API (`Server::handle`), `crates/console` builds launch prompts, `crates/store` is SQLite, `crates/jobs` runs index setup, `crates/guard` holds the guardrail policy and hook installers, `crates/mcp` and `crates/tools` set up MCP servers and CLI tools, `crates/aitool` is the `AiTool` enum, `crates/agents` holds the embedded role files. Name those crates in the query instead of walking the tree.
+Tauri v2 project. `src/` is the web UI (`index.html`, `app.css`, `app.js`, `transport.js`). `src-tauri/` is the Rust side and a Cargo workspace: the `kiki` package (`src-tauri/src`: `cli`, `bootstrap`, `app`, `ipc` for the Tauri command, `http_adapter` for the loopback server, `menu`, `window`) and the libraries in `src-tauri/crates/`. `crates/server` is the API (`Server::handle`), `crates/console` builds launch prompts, `crates/store` is SQLite, `crates/jobs` runs index setup, `crates/guard` holds the guardrail policy and hook installers, `crates/mcp` and `crates/tools` set up MCP servers and CLI tools, `crates/aitool` is the `AiTool` enum. Name those crates in the query instead of walking the tree.
 
 ## Verify
 
-Run from `src-tauri/`:
+Run from `src-tauri/`. Run all three, in this order, after every code change:
 
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+```
+
+When you change a file in `src/`, also check its syntax from the repository root. The web UI has no other lint or test:
+
+```sh
+for f in src/*.js; do node --check "$f"; done
 ```

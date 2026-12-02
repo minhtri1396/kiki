@@ -73,7 +73,12 @@ fn settings_tools_reach_the_agent_prompt() {
             && !kept.contains("Shorten the output."),
         "saved agent = {kept}"
     );
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     for want in [
         "Tools for this agent:",
         "- GitHub CLI",
@@ -99,14 +104,24 @@ fn settings_tools_reach_the_agent_prompt() {
         let hooks = hooks.lock().unwrap();
         assert!(hooks.len() == 2 && !hooks[1], "hooks after turning RTK off = {hooks:?}");
     }
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     assert!(
         !preview.contains("RTK is on") && preview.contains("- GitHub CLI"),
         "RTK stayed in the prompt or GitHub CLI dropped:\n{preview}"
     );
 
     save_tools(false, false);
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     assert!(
         !preview.contains("Tools for this agent:")
             && !preview.contains("Use gh for that work.")

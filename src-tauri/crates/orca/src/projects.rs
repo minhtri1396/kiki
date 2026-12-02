@@ -172,3 +172,95 @@ impl Projects {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::Client;
+    use kiki_util::Ctx;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// An Orca with the given projects and setups. Every command is logged to `log`.
+    fn script_client(dir: &std::path::Path, log: &std::path::Path, projects: &str, setups: &str) -> Client {
+        let script = dir.join("orca");
+        let body = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+case "$1 $2" in
+  "status --json") echo '{{"ok":true,"result":{{"app":{{"running":true}}}}}}' ;;
+  "project list") echo '{{"ok":true,"result":{{"projects":{projects}}}}}' ;;
+  "project setups") echo '{{"ok":true,"result":{{"setups":{setups}}}}}' ;;
+  "repo add") echo '{{"ok":true,"result":{{"repo":{{"id":"new","displayName":"new"}}}}}}' ;;
+  "project setup-update") echo '{{"ok":true}}' ;;
+  *) echo unexpected >&2; exit 1 ;;
+esac
+"#,
+            log = log.display()
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Client {
+            bin: script.to_string_lossy().into_owned(),
+            ..Default::default()
+        }
+    }
+
+    fn ensure(client: &Client, root: &str, name: &str) -> anyhow::Result<()> {
+        super::Projects::new(crate::backend::Backend::new(client)).ensure(&Ctx::background(), root, name)
+    }
+
+    #[test]
+    fn an_existing_project_is_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let client = script_client(
+            dir.path(),
+            &log,
+            r#"[{"id":"p1","displayName":"kiki-ws-backend"}]"#,
+            r#"[{"id":"s1","projectId":"p1","displayName":"kiki-ws-backend","path":"/tmp/backend"}]"#,
+        );
+        ensure(&client, "/tmp/backend", "kiki-ws-backend").unwrap();
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            !log.contains("repo add") && !log.contains("setup-update"),
+            "a project that already exists was changed or added again:\n{log}"
+        );
+    }
+
+    #[test]
+    fn a_project_on_the_folder_is_renamed_not_added_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let client = script_client(
+            dir.path(),
+            &log,
+            r#"[{"id":"p1","displayName":"old"}]"#,
+            r#"[{"id":"s1","projectId":"p1","displayName":"old","path":"/tmp/backend"}]"#,
+        );
+        ensure(&client, "/tmp/backend", "kiki-ws-backend").unwrap();
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            log.contains("project setup-update --setup s1 --display-name kiki-ws-backend") && !log.contains("repo add"),
+            "log:\n{log}"
+        );
+    }
+
+    #[test]
+    fn a_named_project_on_another_folder_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let client = script_client(
+            dir.path(),
+            &log,
+            r#"[{"id":"p1","displayName":"kiki-ws-backend"}]"#,
+            r#"[{"id":"s1","projectId":"p1","displayName":"kiki-ws-backend","path":"/tmp/elsewhere"}]"#,
+        );
+        let err = ensure(&client, "/tmp/backend", "kiki-ws-backend")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "Orca project kiki-ws-backend already exists for a different folder"
+        );
+        assert!(!std::fs::read_to_string(&log).unwrap().contains("repo add"));
+    }
+}

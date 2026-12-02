@@ -7,7 +7,7 @@ use anyhow::{anyhow, Result};
 use kiki_console as console;
 use kiki_jobs as jobs;
 use kiki_orca as orca;
-use kiki_orca::LaunchSpec;
+use kiki_orca::{FeatureSpec, LaunchSpec};
 use kiki_util::Ctx;
 
 use super::prepare::LaunchPrep;
@@ -41,11 +41,12 @@ impl Server {
     /// Prepares guardrails, hooks, tools and MCP servers for the agent, then starts it.
     pub(crate) fn launch_orchestrator(&self, ctx: &Ctx, prep: &LaunchPrep) -> Result<String> {
         self.guard_binder().bind(
+            &prep.task_id,
             &prep.agent.id,
             &prep.worktree,
             repo_readonly(&prep.agent.repos, &prep.kind),
             &prep.snap.repo(&prep.kind).services,
-        );
+        )?;
         self.ensure_agent_hooks(prep.tool)?;
         self.ensure_agent_tools(prep)?;
         self.ensure_agent_mcps(prep)?;
@@ -57,9 +58,14 @@ impl Server {
     fn launch_orca(&self, ctx: &Ctx, prep: &LaunchPrep) -> Result<String> {
         let mut client = self.orca.clone();
         client.env.push(format!("KIKI_AGENT={}", prep.agent.id));
+        // The hooks send the task along, so an agent is only allowed in the worktrees of its own task.
+        if !prep.task_id.trim().is_empty() {
+            client.env.push(format!("KIKI_TASK={}", prep.task_id.trim()));
+        }
         // The callback outlives this call's borrow of `self`, so it holds only the shared guard state.
         let binder = self.guard_binder();
         let agent_id = prep.agent.id.clone();
+        let task_id = prep.task_id.clone();
         let readonly = repo_readonly(&prep.agent.repos, &prep.kind);
         let services = prep.snap.repo(&prep.kind).services.clone();
         // Each other repository is its own git repo, so it gets its own task worktree before the agent starts.
@@ -68,19 +74,13 @@ impl Server {
                 if repo.kind == prep.kind {
                     continue;
                 }
-                let checkout = client.ensure_task_worktree(
-                    ctx,
-                    &repo.folder,
-                    &repo.project,
-                    &prep.group_id,
-                    &prep.task_id,
-                    &repo.branch,
-                )?;
-                binder.bind(&prep.agent.id, &checkout, repo.readonly, &repo.services);
+                let feature = feature_spec(prep, repo.branch.clone())?;
+                let checkout = client.ensure_task_worktree(ctx, &repo.folder, &repo.project, &feature)?;
+                binder.bind(&prep.task_id, &prep.agent.id, &checkout, repo.readonly, &repo.services)?;
             }
         }
         client.on_worktree = Some(std::sync::Arc::new(move |path: &str| {
-            binder.bind(&agent_id, path, readonly, &services);
+            binder.bind(&task_id, &agent_id, path, readonly, &services)
         }));
         client.launch(ctx, &launch_spec(prep)?)
     }
@@ -97,31 +97,41 @@ fn launch_spec(prep: &LaunchPrep) -> Result<LaunchSpec> {
     if prep.task_id.is_empty() {
         return Ok(builder(project).build());
     }
+    let branch = orca::feature_branch(&prep.ticket, &prep.slug, &prep.kind)?;
+    Ok(builder(project).feature(feature_spec(prep, branch)?).build())
+}
+
+/// The task worktree of `prep` on `branch`: in the sidebar folder of the workspace, named by group and task.
+fn feature_spec(prep: &LaunchPrep, branch: String) -> Result<FeatureSpec> {
     if prep.group_id.trim().is_empty() {
         return Err(anyhow!("Choose a group before starting this task."));
     }
-    let project = orca::feature_project_name(&prep.snap.workspace_id, &prep.group_id, &prep.kind)?;
-    let branch = orca::feature_branch(&prep.ticket, &prep.slug, &prep.kind)?;
-    Ok(builder(project).feature(&prep.group_id, &prep.task_id, branch).build())
+    if !orca::valid_task_id(&prep.group_id) {
+        return Err(anyhow!("group id is not valid"));
+    }
+    Ok(FeatureSpec {
+        folder: orca::workspace_folder_name(&prep.snap.workspace_id)?,
+        group_id: prep.group_id.trim().to_string(),
+        task_id: prep.task_id.trim().to_string(),
+        branch,
+    })
 }
 
 fn preview_orca(prep: &LaunchPrep) -> Result<(String, String)> {
     let project = orca::project_name(&prep.snap.workspace_id, &prep.kind)?;
     if prep.task_id.is_empty() {
-        return Ok((orca_command(prep, &project), project));
+        return Ok((orca_command(prep, &project, None), project));
     }
-    if prep.group_id.trim().is_empty() {
-        return Err(anyhow!("Choose a group before starting this task."));
-    }
-    let project = orca::feature_project_name(&prep.snap.workspace_id, &prep.group_id, &prep.kind)?;
+    let feature = feature_spec(prep, String::new())?;
+    let worktree = orca::task_worktree_name(&feature.group_id, &feature.task_id);
     let mut command = format!(
-        "folder {}\n{}\nworktree {}",
-        prep.group_id,
-        orca_command(prep, &project),
-        prep.task_id
+        "folder {}\nproject {project}\nworktree {}\nworktree {worktree}\n{}",
+        feature.folder,
+        orca::MAIN_WORKTREE_NAME,
+        orca_command(prep, &project, Some(&worktree))
     );
     for kind in other_repo_kinds(prep) {
-        command.push_str(&format!("\nworktree {} {kind}", prep.task_id));
+        command.push_str(&format!("\nworktree {worktree} ({kind})"));
     }
     Ok((command, project))
 }
@@ -173,7 +183,7 @@ fn task_repos(prep: &LaunchPrep) -> Result<Vec<TaskRepo>> {
         out.push(TaskRepo {
             kind: kind.to_string(),
             folder: folder.to_string(),
-            project: orca::feature_project_name(&prep.snap.workspace_id, &prep.group_id, kind)?,
+            project: orca::project_name(&prep.snap.workspace_id, kind)?,
             branch: orca::feature_branch(&prep.ticket, &prep.slug, kind)?,
             readonly: repo.readonly,
             services: saved.services.clone(),
@@ -182,9 +192,18 @@ fn task_repos(prep: &LaunchPrep) -> Result<Vec<TaskRepo>> {
     Ok(out)
 }
 
-/// The `orca agent launch` command as shown in the preview; the prompt is replaced by `<prompt>`.
-fn orca_command(prep: &LaunchPrep, project: &str) -> String {
-    let mut args = orca::launch_args(prep.tool.id(), &prep.worktree, &prep.prompt, &prep.model);
+/// The `orca agent launch` command as shown in the preview; the prompt is replaced by `<prompt>`. A task
+/// launch runs in the worktree named `task_worktree`, which is picked by its Orca id.
+fn orca_command(prep: &LaunchPrep, project: &str, task_worktree: Option<&str>) -> String {
+    let mut args = match task_worktree {
+        None => orca::launch_args(prep.tool.id(), &prep.worktree, &prep.prompt, &prep.model),
+        Some(name) => orca::launch_args_in(
+            prep.tool.id(),
+            &format!("id:<worktree {name}>"),
+            &prep.prompt,
+            &prep.model,
+        ),
+    };
     for i in 0..args.len().saturating_sub(1) {
         if args[i] == "--prompt" {
             args[i + 1] = "<prompt>".to_string();

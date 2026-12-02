@@ -135,7 +135,7 @@ fn orchestrator_launch_follows_the_saved_tool() {
         })
         .unwrap();
     assert!(
-        project == "kiki-document" && command.contains("\norca "),
+        project == "kiki-kiki-document" && command.contains("\norca "),
         "command = {command:?} project = {project:?}"
     );
 }

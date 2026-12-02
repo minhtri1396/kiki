@@ -19,6 +19,7 @@ pub(crate) use repo::TaskRepo;
 pub use state::{AgentStatus, Column, RunPhase, UnknownValue};
 pub(crate) use validate::epic_key_matches;
 
+use crate::bindings::BindingRepo;
 use crate::groups::{is_group_not_found, GroupRepo};
 use crate::store::{now, Store};
 use model::TaskDraft;
@@ -69,7 +70,10 @@ impl Store {
         if id.is_empty() {
             return Err(ErrTaskNotFound.into());
         }
-        self.with_db(|db| TaskRepo::new(db).delete(id))
+        self.with_db(|db| {
+            TaskRepo::new(db).delete(id)?;
+            BindingRepo::new(db).delete_task(id)
+        })
     }
 
     /// SetTaskBranch stores the English branch slug made from source, the task name it came from.

@@ -24,6 +24,8 @@ struct HookBody {
     #[serde(deserialize_with = "null_default")]
     agent: String,
     #[serde(deserialize_with = "null_default")]
+    task: String,
+    #[serde(deserialize_with = "null_default")]
     cwd: String,
     #[serde(deserialize_with = "null_default")]
     event: String,
@@ -37,7 +39,7 @@ impl GuardController {
             Some(value) => serde_json::to_vec(value).unwrap_or_default(),
             None => Vec::new(),
         };
-        let decision = server.check_guard(&body.agent, &body.cwd, &body.event, &input);
+        let decision = server.check_guard(&body.agent, &body.task, &body.cwd, &body.event, &input);
         Ok(write_json(
             200,
             &json!({ "allow": decision.allow, "message": decision.message }),

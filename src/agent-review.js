@@ -837,7 +837,7 @@ function addReviewText(rows, changes, section, block, key, label, before, after,
 function addReviewInputs(rows, changes, base, proposed) {
   const current = base.promptModel.inputs;
   if (!proposed) {
-    const items = current.length ? current : [{ _key: "blank-input", name: "", description: "", defaultValue: "", required: false }];
+    const items = current.length ? current : [{ _key: "blank-input", name: "", description: "", defaultValue: "" }];
     items.forEach((item, index) => addInputFields(rows, changes, item, item, index));
     return;
   }
@@ -868,7 +868,6 @@ function addInputFields(rows, changes, before, after, index) {
     item.name = after.name;
     item.description = after.description;
     item.defaultValue = after.defaultValue;
-    item.required = !!after.required;
   });
 }
 
@@ -1183,7 +1182,6 @@ function mergeInput(current, proposed) {
     defaultValue: proposed.defaultValue == null && proposed.default == null
       ? current.defaultValue
       : reviewText(proposed.defaultValue != null ? proposed.defaultValue : proposed.default).trim(),
-    required: proposed.required == null ? !!current.required : reviewRequired(proposed.required),
   };
 }
 
@@ -1208,23 +1206,13 @@ function firstReviewText(item, keys) {
   return "";
 }
 
-function reviewRequired(value) {
-  if (typeof value === "string") {
-    const text = value.trim().toLowerCase();
-    if (!text || text === "no" || text === "false" || text === "0") return false;
-    return true;
-  }
-  return !!value;
-}
-
 function normalizeReviewInput(item) {
-  if (typeof item === "string") return { name: reviewText(item).trim(), description: "", defaultValue: "", required: false };
+  if (typeof item === "string") return { name: reviewText(item).trim(), description: "", defaultValue: "" };
   item = item || {};
   return {
     name: firstReviewText(item, ["name", "title", "label"]),
     description: firstReviewText(item, ["description", "text", "content", "body", "detail"]),
     defaultValue: reviewText(item.defaultValue != null ? item.defaultValue : item.default).trim(),
-    required: reviewRequired(item.required),
   };
 }
 
@@ -1314,7 +1302,6 @@ function formatInput(item) {
     "Name: " + reviewText(item.name).trim(),
     "Description: " + reviewText(item.description).trim(),
     "Default value: " + reviewText(item.defaultValue).trim(),
-    "Required: " + (item.required ? "Yes" : "No"),
   ].join("\n");
 }
 

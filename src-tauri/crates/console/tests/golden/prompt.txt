@@ -285,7 +285,7 @@ Quickly.
 
 Questions for the user. When you need the user to answer before you continue, stop and send one questions block, then wait. Do not guess.
 
-Each question starts with Q: and a short name. The next line says what you need. Then write A: text when the user should type an answer, or A: choice and one option per line starting with "- ". After that you may add S: and a suggested answer. For A: text, S: is text the user can accept or edit. For A: choice, S: is one of the options. One block can hold more than one question. The user answers each question as "Name: value", one per line.
+Each question starts with Q: and a short name. The next line says what you need. Then write one A: line: A: text when the user types an answer, A: optional when the user may leave the typed answer empty, A: choice when the user picks one option, or A: multi when the user may pick any number of options, or none, or A: fields when each option is the name of a value and the user types the ones they want. For A: choice, A: multi, and A: fields, write one option per line starting with "- ". Keep each option short, on one line, and do not use a semicolon in it. After that you may add S: and a suggested answer. For A: text and A: optional, S: is text the user can accept or edit. For A: choice, S: is one of the options. For A: fields, do not write S:. For A: multi, S: lists options separated by semicolons. One block can hold more than one question. The user answers with the line "Answers to your questions block:" and then one line for each question, written as "Name: value". For A: multi the value lists the chosen options separated by semicolons. For A: fields the user answers one line for each box they filled in, written as "Option: value". The value is none when the user left an optional answer empty, chose no option, or filled in no box.
 
 Q: Ticket
 The Jira key.
@@ -299,10 +299,33 @@ A: choice
 - Website and mobile
 S: Website only
 
+Q: Platforms
+Which platforms are in scope?
+A: multi
+- Website
+- Mobile
+S: Website
+
+Q: Note
+Anything to add?
+A: optional
+
+Q: Details
+Which of these do you want to give?
+A: fields
+- Ticket
+- Branch
+
 The block begins with this line:
 ===== QUESTIONS =====
 The block ends with this line:
 ===== END QUESTIONS =====
+
+Result. When you have finished all the work you were asked to do, end your reply with one result block, then wait. The user approves your work after the block. Write a short summary in the block: one line for each file you wrote or changed, each decision you made, and each point still open, starting with "- ". Write the block only when the work is done. Do not write it while you wait for the user's answers or for a request from another agent, and do not write it in the same reply as a questions block. If the user sends a comment after the block, do the work it asks for and write a new block.
+The block begins with this line:
+===== RESULT =====
+The block ends with this line:
+===== END RESULT =====
 
 ######## no note
 You are requirement_planner (Planner).
@@ -502,7 +525,7 @@ Body
 
 Questions for the user. When you need the user to answer before you continue, stop and send one questions block, then wait. Do not guess.
 
-Each question starts with Q: and a short name. The next line says what you need. Then write A: text when the user should type an answer, or A: choice and one option per line starting with "- ". After that you may add S: and a suggested answer. For A: text, S: is text the user can accept or edit. For A: choice, S: is one of the options. One block can hold more than one question. The user answers each question as "Name: value", one per line.
+Each question starts with Q: and a short name. The next line says what you need. Then write one A: line: A: text when the user types an answer, A: optional when the user may leave the typed answer empty, A: choice when the user picks one option, or A: multi when the user may pick any number of options, or none, or A: fields when each option is the name of a value and the user types the ones they want. For A: choice, A: multi, and A: fields, write one option per line starting with "- ". Keep each option short, on one line, and do not use a semicolon in it. After that you may add S: and a suggested answer. For A: text and A: optional, S: is text the user can accept or edit. For A: choice, S: is one of the options. For A: fields, do not write S:. For A: multi, S: lists options separated by semicolons. One block can hold more than one question. The user answers with the line "Answers to your questions block:" and then one line for each question, written as "Name: value". For A: multi the value lists the chosen options separated by semicolons. For A: fields the user answers one line for each box they filled in, written as "Option: value". The value is none when the user left an optional answer empty, chose no option, or filled in no box.
 
 Q: Ticket
 The Jira key.
@@ -516,10 +539,33 @@ A: choice
 - Website and mobile
 S: Website only
 
+Q: Platforms
+Which platforms are in scope?
+A: multi
+- Website
+- Mobile
+S: Website
+
+Q: Note
+Anything to add?
+A: optional
+
+Q: Details
+Which of these do you want to give?
+A: fields
+- Ticket
+- Branch
+
 The block begins with this line:
 ===== QUESTIONS =====
 The block ends with this line:
 ===== END QUESTIONS =====
+
+Result. When you have finished all the work you were asked to do, end your reply with one result block, then wait. The user approves your work after the block. Write a short summary in the block: one line for each file you wrote or changed, each decision you made, and each point still open, starting with "- ". Write the block only when the work is done. Do not write it while you wait for the user's answers or for a request from another agent, and do not write it in the same reply as a questions block. If the user sends a comment after the block, do the work it asks for and write a new block.
+The block begins with this line:
+===== RESULT =====
+The block ends with this line:
+===== END RESULT =====
 
 ######## other orchestrator
 You are requirement_planner (Planner).
@@ -803,7 +849,7 @@ Body
 
 Questions for the user. When you need the user to answer before you continue, stop and send one questions block, then wait. Do not guess.
 
-Each question starts with Q: and a short name. The next line says what you need. Then write A: text when the user should type an answer, or A: choice and one option per line starting with "- ". After that you may add S: and a suggested answer. For A: text, S: is text the user can accept or edit. For A: choice, S: is one of the options. One block can hold more than one question. The user answers each question as "Name: value", one per line.
+Each question starts with Q: and a short name. The next line says what you need. Then write one A: line: A: text when the user types an answer, A: optional when the user may leave the typed answer empty, A: choice when the user picks one option, or A: multi when the user may pick any number of options, or none, or A: fields when each option is the name of a value and the user types the ones they want. For A: choice, A: multi, and A: fields, write one option per line starting with "- ". Keep each option short, on one line, and do not use a semicolon in it. After that you may add S: and a suggested answer. For A: text and A: optional, S: is text the user can accept or edit. For A: choice, S: is one of the options. For A: fields, do not write S:. For A: multi, S: lists options separated by semicolons. One block can hold more than one question. The user answers with the line "Answers to your questions block:" and then one line for each question, written as "Name: value". For A: multi the value lists the chosen options separated by semicolons. For A: fields the user answers one line for each box they filled in, written as "Option: value". The value is none when the user left an optional answer empty, chose no option, or filled in no box.
 
 Q: Ticket
 The Jira key.
@@ -817,10 +863,33 @@ A: choice
 - Website and mobile
 S: Website only
 
+Q: Platforms
+Which platforms are in scope?
+A: multi
+- Website
+- Mobile
+S: Website
+
+Q: Note
+Anything to add?
+A: optional
+
+Q: Details
+Which of these do you want to give?
+A: fields
+- Ticket
+- Branch
+
 The block begins with this line:
 ===== QUESTIONS =====
 The block ends with this line:
 ===== END QUESTIONS =====
+
+Result. When you have finished all the work you were asked to do, end your reply with one result block, then wait. The user approves your work after the block. Write a short summary in the block: one line for each file you wrote or changed, each decision you made, and each point still open, starting with "- ". Write the block only when the work is done. Do not write it while you wait for the user's answers or for a request from another agent, and do not write it in the same reply as a questions block. If the user sends a comment after the block, do the work it asks for and write a new block.
+The block begins with this line:
+===== RESULT =====
+The block ends with this line:
+===== END RESULT =====
 
 ######## waiting with note
 You are requirement_planner (Planner).
@@ -1109,7 +1178,7 @@ Add a cart.
 
 Questions for the user. When you need the user to answer before you continue, stop and send one questions block, then wait. Do not guess.
 
-Each question starts with Q: and a short name. The next line says what you need. Then write A: text when the user should type an answer, or A: choice and one option per line starting with "- ". After that you may add S: and a suggested answer. For A: text, S: is text the user can accept or edit. For A: choice, S: is one of the options. One block can hold more than one question. The user answers each question as "Name: value", one per line.
+Each question starts with Q: and a short name. The next line says what you need. Then write one A: line: A: text when the user types an answer, A: optional when the user may leave the typed answer empty, A: choice when the user picks one option, or A: multi when the user may pick any number of options, or none, or A: fields when each option is the name of a value and the user types the ones they want. For A: choice, A: multi, and A: fields, write one option per line starting with "- ". Keep each option short, on one line, and do not use a semicolon in it. After that you may add S: and a suggested answer. For A: text and A: optional, S: is text the user can accept or edit. For A: choice, S: is one of the options. For A: fields, do not write S:. For A: multi, S: lists options separated by semicolons. One block can hold more than one question. The user answers with the line "Answers to your questions block:" and then one line for each question, written as "Name: value". For A: multi the value lists the chosen options separated by semicolons. For A: fields the user answers one line for each box they filled in, written as "Option: value". The value is none when the user left an optional answer empty, chose no option, or filled in no box.
 
 Q: Ticket
 The Jira key.
@@ -1123,10 +1192,33 @@ A: choice
 - Website and mobile
 S: Website only
 
+Q: Platforms
+Which platforms are in scope?
+A: multi
+- Website
+- Mobile
+S: Website
+
+Q: Note
+Anything to add?
+A: optional
+
+Q: Details
+Which of these do you want to give?
+A: fields
+- Ticket
+- Branch
+
 The block begins with this line:
 ===== QUESTIONS =====
 The block ends with this line:
 ===== END QUESTIONS =====
+
+Result. When you have finished all the work you were asked to do, end your reply with one result block, then wait. The user approves your work after the block. Write a short summary in the block: one line for each file you wrote or changed, each decision you made, and each point still open, starting with "- ". Write the block only when the work is done. Do not write it while you wait for the user's answers or for a request from another agent, and do not write it in the same reply as a questions block. If the user sends a comment after the block, do the work it asks for and write a new block.
+The block begins with this line:
+===== RESULT =====
+The block ends with this line:
+===== END RESULT =====
 
 ######## waiting no note
 You are requirement_planner (Planner).
@@ -1326,7 +1418,7 @@ Body
 
 Questions for the user. When you need the user to answer before you continue, stop and send one questions block, then wait. Do not guess.
 
-Each question starts with Q: and a short name. The next line says what you need. Then write A: text when the user should type an answer, or A: choice and one option per line starting with "- ". After that you may add S: and a suggested answer. For A: text, S: is text the user can accept or edit. For A: choice, S: is one of the options. One block can hold more than one question. The user answers each question as "Name: value", one per line.
+Each question starts with Q: and a short name. The next line says what you need. Then write one A: line: A: text when the user types an answer, A: optional when the user may leave the typed answer empty, A: choice when the user picks one option, or A: multi when the user may pick any number of options, or none, or A: fields when each option is the name of a value and the user types the ones they want. For A: choice, A: multi, and A: fields, write one option per line starting with "- ". Keep each option short, on one line, and do not use a semicolon in it. After that you may add S: and a suggested answer. For A: text and A: optional, S: is text the user can accept or edit. For A: choice, S: is one of the options. For A: fields, do not write S:. For A: multi, S: lists options separated by semicolons. One block can hold more than one question. The user answers with the line "Answers to your questions block:" and then one line for each question, written as "Name: value". For A: multi the value lists the chosen options separated by semicolons. For A: fields the user answers one line for each box they filled in, written as "Option: value". The value is none when the user left an optional answer empty, chose no option, or filled in no box.
 
 Q: Ticket
 The Jira key.
@@ -1340,10 +1432,33 @@ A: choice
 - Website and mobile
 S: Website only
 
+Q: Platforms
+Which platforms are in scope?
+A: multi
+- Website
+- Mobile
+S: Website
+
+Q: Note
+Anything to add?
+A: optional
+
+Q: Details
+Which of these do you want to give?
+A: fields
+- Ticket
+- Branch
+
 The block begins with this line:
 ===== QUESTIONS =====
 The block ends with this line:
 ===== END QUESTIONS =====
+
+Result. When you have finished all the work you were asked to do, end your reply with one result block, then wait. The user approves your work after the block. Write a short summary in the block: one line for each file you wrote or changed, each decision you made, and each point still open, starting with "- ". Write the block only when the work is done. Do not write it while you wait for the user's answers or for a request from another agent, and do not write it in the same reply as a questions block. If the user sends a comment after the block, do the work it asks for and write a new block.
+The block begins with this line:
+===== RESULT =====
+The block ends with this line:
+===== END RESULT =====
 
 ######## bare
 You are bare (Bare).
@@ -1373,7 +1488,7 @@ The user did not send a ticket, a requirement folder, or any other instruction. 
 
 Questions for the user. When you need the user to answer before you continue, stop and send one questions block, then wait. Do not guess.
 
-Each question starts with Q: and a short name. The next line says what you need. Then write A: text when the user should type an answer, or A: choice and one option per line starting with "- ". After that you may add S: and a suggested answer. For A: text, S: is text the user can accept or edit. For A: choice, S: is one of the options. One block can hold more than one question. The user answers each question as "Name: value", one per line.
+Each question starts with Q: and a short name. The next line says what you need. Then write one A: line: A: text when the user types an answer, A: optional when the user may leave the typed answer empty, A: choice when the user picks one option, or A: multi when the user may pick any number of options, or none, or A: fields when each option is the name of a value and the user types the ones they want. For A: choice, A: multi, and A: fields, write one option per line starting with "- ". Keep each option short, on one line, and do not use a semicolon in it. After that you may add S: and a suggested answer. For A: text and A: optional, S: is text the user can accept or edit. For A: choice, S: is one of the options. For A: fields, do not write S:. For A: multi, S: lists options separated by semicolons. One block can hold more than one question. The user answers with the line "Answers to your questions block:" and then one line for each question, written as "Name: value". For A: multi the value lists the chosen options separated by semicolons. For A: fields the user answers one line for each box they filled in, written as "Option: value". The value is none when the user left an optional answer empty, chose no option, or filled in no box.
 
 Q: Ticket
 The Jira key.
@@ -1387,8 +1502,31 @@ A: choice
 - Website and mobile
 S: Website only
 
+Q: Platforms
+Which platforms are in scope?
+A: multi
+- Website
+- Mobile
+S: Website
+
+Q: Note
+Anything to add?
+A: optional
+
+Q: Details
+Which of these do you want to give?
+A: fields
+- Ticket
+- Branch
+
 The block begins with this line:
 ===== QUESTIONS =====
 The block ends with this line:
 ===== END QUESTIONS =====
+
+Result. When you have finished all the work you were asked to do, end your reply with one result block, then wait. The user approves your work after the block. Write a short summary in the block: one line for each file you wrote or changed, each decision you made, and each point still open, starting with "- ". Write the block only when the work is done. Do not write it while you wait for the user's answers or for a request from another agent, and do not write it in the same reply as a questions block. If the user sends a comment after the block, do the work it asks for and write a new block.
+The block begins with this line:
+===== RESULT =====
+The block ends with this line:
+===== END RESULT =====
 

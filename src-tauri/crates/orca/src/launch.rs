@@ -5,7 +5,7 @@ use crate::backend::Backend;
 use crate::groups::Groups;
 use crate::projects::Projects;
 use crate::terminal::{terminal_handle_bytes, Terminals};
-use crate::worktrees::{same_git_repo, Worktrees};
+use crate::worktrees::{same_git_repo, Worktree, Worktrees};
 use crate::Client;
 use anyhow::{anyhow, Result};
 use kiki_util::Ctx;
@@ -13,10 +13,12 @@ use kiki_util::Ctx;
 /// The task worktree a feature launch runs in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FeatureSpec {
-    /// The Orca sidebar folder (group) for the task.
-    pub group: String,
-    /// The worktree name.
-    pub worktree: String,
+    /// The name of the Orca sidebar folder that holds the project.
+    pub folder: String,
+    /// The group of the task; the worktree is named `Group: {group_id} - Task: {task_id}`.
+    pub group_id: String,
+    /// The task id.
+    pub task_id: String,
     /// The git branch of the worktree.
     pub branch: String,
 }
@@ -79,13 +81,10 @@ impl LaunchBuilder {
         self
     }
 
-    /// Runs the agent in a task worktree: the project joins `group`, and the worktree is created from `root`.
-    pub fn feature(mut self, group: impl Into<String>, worktree: impl Into<String>, branch: impl Into<String>) -> Self {
-        self.spec.feature = Some(FeatureSpec {
-            group: group.into(),
-            worktree: worktree.into(),
-            branch: branch.into(),
-        });
+    /// Runs the agent in a task worktree: the project joins the folder `feature.folder`, and the worktree is
+    /// created from `root`.
+    pub fn feature(mut self, feature: FeatureSpec) -> Self {
+        self.spec.feature = Some(feature);
         self
     }
 
@@ -95,8 +94,14 @@ impl LaunchBuilder {
     }
 }
 
-/// LaunchArgs is `orca agent launch` for a terminal agent in this repository.
+/// LaunchArgs is `orca agent launch` for a terminal agent in the worktree at `root`.
 pub fn launch_args(runtime: &str, root: &str, prompt: &str, model: &str) -> Vec<String> {
+    launch_args_in(runtime, &format!("path:{root}"), prompt, model)
+}
+
+/// `orca agent launch` for a terminal agent in the worktree `selector` picks. A task launch uses the Orca id
+/// of the task worktree, because the main worktree can have the same path.
+pub fn launch_args_in(runtime: &str, selector: &str, prompt: &str, model: &str) -> Vec<String> {
     let mut args: Vec<String> = vec!["agent".into(), "launch".into(), "--agent".into(), runtime.into()];
     if !model.trim().is_empty() {
         args.push("--model".into());
@@ -104,7 +109,7 @@ pub fn launch_args(runtime: &str, root: &str, prompt: &str, model: &str) -> Vec<
     }
     args.extend([
         "--worktree".to_string(),
-        format!("path:{root}"),
+        selector.to_string(),
         "--surface".into(),
         "terminal".into(),
         "--focus".into(),
@@ -133,22 +138,18 @@ impl<'a> Launcher<'a> {
     /// first puts the project in the group folder and creates the task worktree from that repo.
     pub(crate) fn launch(&self, ctx: &Ctx, spec: &LaunchSpec) -> Result<String> {
         self.backend.cli.ensure_running(ctx)?;
-        let folder = match &spec.feature {
+        let worktree = match &spec.feature {
             None => {
                 Projects::new(self.backend.clone()).ensure(ctx, &spec.root, &spec.project)?;
-                spec.root.clone()
+                Worktree {
+                    path: spec.root.clone(),
+                    selector: format!("path:{}", spec.root),
+                }
             }
-            Some(feature) => self.checkout(
-                ctx,
-                &spec.root,
-                &spec.project,
-                &feature.group,
-                &feature.worktree,
-                &feature.branch,
-            )?,
+            Some(feature) => self.checkout(ctx, &spec.root, &spec.project, feature)?,
         };
-        self.client.note_worktree(&folder);
-        self.start_agent(ctx, spec, &folder)
+        self.client.note_worktree(&worktree.path)?;
+        self.start_agent(ctx, spec, &worktree)
     }
 
     /// Opens one repository and returns the task worktree created from that git repo.
@@ -157,28 +158,31 @@ impl<'a> Launcher<'a> {
         ctx: &Ctx,
         root: &str,
         project: &str,
-        group: &str,
-        name: &str,
-        branch: &str,
+        feature: &FeatureSpec,
     ) -> Result<String> {
         self.backend.cli.ensure_running(ctx)?;
-        self.checkout(ctx, root, project, group, name, branch)
+        self.checkout(ctx, root, project, feature).map(|worktree| worktree.path)
     }
 
-    /// The folder of one task worktree: the project is opened, placed in `group`, and the worktree is created
-    /// from `root` on `branch`.
-    fn checkout(&self, ctx: &Ctx, root: &str, project: &str, group: &str, name: &str, branch: &str) -> Result<String> {
+    /// One task worktree: the project is opened, placed in the folder, its main worktree is named `main`, and
+    /// the worktree of the task is created from `root` on the feature's branch.
+    fn checkout(&self, ctx: &Ctx, root: &str, project: &str, feature: &FeatureSpec) -> Result<Worktree> {
         Projects::new(self.backend.clone()).ensure(ctx, root, project)?;
-        Groups::new(self.backend.clone()).ensure(ctx, group, project)?;
-        let checkout = Worktrees::new(self.backend.clone()).ensure(ctx, root, project, name, branch)?;
-        same_git_repo(root, &checkout)?;
+        Groups::new(self.backend.clone()).ensure(ctx, &feature.folder, project)?;
+        let worktrees = Worktrees::new(self.backend.clone());
+        worktrees.name_main(ctx, root)?;
+        let checkout = worktrees.ensure(ctx, root, project, &feature.group_id, &feature.task_id, &feature.branch)?;
+        same_git_repo(root, &checkout.path)?;
         Ok(checkout)
     }
 
-    /// Launches the agent in `folder`, titles its terminal, and makes sure the prompt is submitted.
-    fn start_agent(&self, ctx: &Ctx, spec: &LaunchSpec, folder: &str) -> Result<String> {
+    /// Launches the agent in `worktree`, titles its terminal, and makes sure the prompt is submitted.
+    fn start_agent(&self, ctx: &Ctx, spec: &LaunchSpec, worktree: &Worktree) -> Result<String> {
         let cli = &self.backend.cli;
-        let out = cli.run(ctx, &launch_args(&spec.runtime, folder, &spec.prompt, &spec.model))?;
+        let out = cli.run(
+            ctx,
+            &launch_args_in(&spec.runtime, &worktree.selector, &spec.prompt, &spec.model),
+        )?;
         let handle = terminal_handle_bytes(&out);
         if handle.is_empty() {
             return Err(anyhow!("Orca did not return a terminal for the agent"));
@@ -214,15 +218,21 @@ mod tests {
         let full = LaunchSpec::builder("cursor", "/r", "p", "tab")
             .prompt("do it")
             .model("m")
-            .feature("4", "12", "feat/x")
+            .feature(FeatureSpec {
+                folder: "kiki-ws".into(),
+                group_id: "4".into(),
+                task_id: "12".into(),
+                branch: "feat/x".into(),
+            })
             .build();
         assert_eq!(full.prompt, "do it");
         assert_eq!(full.model, "m");
         assert_eq!(
             full.feature,
             Some(FeatureSpec {
-                group: "4".into(),
-                worktree: "12".into(),
+                folder: "kiki-ws".into(),
+                group_id: "4".into(),
+                task_id: "12".into(),
                 branch: "feat/x".into()
             })
         );
@@ -275,7 +285,8 @@ esac
         let folders = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let seen = folders.clone();
         client.on_worktree = Some(std::sync::Arc::new(move |path: &str| {
-            seen.lock().unwrap().push(path.to_string())
+            seen.lock().unwrap().push(path.to_string());
+            Ok(())
         }));
         let spec = LaunchSpec::builder("cursor", "/tmp/repo", "ws-backend", "agent-1").build();
         let out = client.launch(&Ctx::background(), &spec).unwrap();
@@ -304,6 +315,173 @@ esac
             "rename = {}",
             calls[5]
         );
+    }
+
+    #[test]
+    fn task_launch_runs_in_the_task_worktree_not_the_main_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let created = dir.path().join("created");
+        let root = dir.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        let root_path = root.to_string_lossy().into_owned();
+        // The main entry and the task entry share one path, as a folder project lists them.
+        let main = format!(
+            r#"{{"id":"r1::{root_path}","path":"{root_path}","displayName":"kiki-backend","isMainWorktree":true}}"#
+        );
+        let task = format!(
+            r#"{{"id":"r1::{root_path}::workspace:w1","path":"{root_path}","displayName":"01ARZ3NDEKTSV4RRFFQ69G5FAV","isMainWorktree":false}}"#
+        );
+        let script = dir.path().join("orca");
+        let body = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+case "$1 $2" in
+  "status --json") echo '{{"ok":true,"result":{{"app":{{"running":true}}}}}}' ;;
+  "project list") echo '{{"ok":true,"result":{{"projects":[]}}}}' ;;
+  "project setups") echo '{{"ok":true,"result":{{"setups":[]}}}}' ;;
+  "repo add") echo '{{"ok":true,"result":{{"repo":{{"id":"r1","displayName":"kiki-backend"}}}}}}' ;;
+  "project group") echo '{{"ok":true}}' ;;
+  "worktree list")
+    if [ -f "{created}" ]; then echo '{{"ok":true,"result":{{"worktrees":[{main},{task}]}}}}';
+    else echo '{{"ok":true,"result":{{"worktrees":[{main}]}}}}'; fi ;;
+  "worktree create") touch "{created}"; echo '{{"ok":true,"result":{{}}}}' ;;
+  "worktree set") echo '{{"ok":true}}' ;;
+  "agent launch") echo '{WITH_HANDLE}' ;;
+  "terminal rename") echo '{{"ok":true}}' ;;
+  *) echo unexpected >&2; exit 1 ;;
+esac
+"#,
+            log = log.display(),
+            created = created.display(),
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let client = Client {
+            bin: script.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let task_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let spec = LaunchSpec::builder("cursor", &root_path, "kiki-backend", "agent-1")
+            .feature(FeatureSpec {
+                folder: "kiki-ws".into(),
+                group_id: "12".into(),
+                task_id: task_id.into(),
+                branch: "feat/x".into(),
+            })
+            .build();
+        client.launch(&Ctx::background(), &spec).unwrap();
+        let log = std::fs::read_to_string(&log).unwrap();
+        let calls: Vec<&str> = log.lines().collect();
+        let has = |want: &str| calls.iter().any(|call| call.contains(want));
+        assert!(
+            has("project group --name kiki-ws --project kiki-backend"),
+            "calls = {calls:?}"
+        );
+        assert!(
+            has(&format!(
+                "worktree set --worktree id:r1::{root_path} --display-name main"
+            )),
+            "main was not named: {calls:?}"
+        );
+        assert!(
+            has(&format!(
+                "worktree set --worktree id:r1::{root_path}::workspace:w1 --display-name Group: 12 - Task: {task_id}"
+            )),
+            "task worktree was not named: {calls:?}"
+        );
+        let launch = calls.iter().find(|call| call.starts_with("agent launch")).unwrap();
+        assert!(
+            launch.contains(&format!("--worktree id:r1::{root_path}::workspace:w1 ")),
+            "the agent did not start in the task worktree: {launch}"
+        );
+        assert!(!launch.contains("--worktree path:"), "launch = {launch}");
+    }
+
+    #[test]
+    fn a_repository_that_only_needs_a_worktree_never_starts_an_agent() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let created = dir.path().join("created");
+        let root = dir.path().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        let root_path = root.to_string_lossy().into_owned();
+        let main = format!(
+            r#"{{"id":"r1::{root_path}","path":"{root_path}","displayName":"kiki-backend","isMainWorktree":true}}"#
+        );
+        let task = format!(
+            r#"{{"id":"r1::{root_path}::workspace:w1","path":"{root_path}","displayName":"t1","isMainWorktree":false}}"#
+        );
+        let script = dir.path().join("orca");
+        let body = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+case "$1 $2" in
+  "status --json") echo '{{"ok":true,"result":{{"app":{{"running":true}}}}}}' ;;
+  "project list") echo '{{"ok":true,"result":{{"projects":[]}}}}' ;;
+  "project setups") echo '{{"ok":true,"result":{{"setups":[]}}}}' ;;
+  "repo add") echo '{{"ok":true,"result":{{"repo":{{"id":"r1","displayName":"kiki-backend"}}}}}}' ;;
+  "project group") echo '{{"ok":true}}' ;;
+  "worktree list")
+    if [ -f "{created}" ]; then echo '{{"ok":true,"result":{{"worktrees":[{main},{task}]}}}}';
+    else echo '{{"ok":true,"result":{{"worktrees":[{main}]}}}}'; fi ;;
+  "worktree create") touch "{created}"; echo '{{"ok":true,"result":{{}}}}' ;;
+  "worktree set") echo '{{"ok":true}}' ;;
+  *) echo unexpected >&2; exit 1 ;;
+esac
+"#,
+            log = log.display(),
+            created = created.display(),
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let client = Client {
+            bin: script.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let feature = FeatureSpec {
+            folder: "kiki-ws".into(),
+            group_id: "12".into(),
+            task_id: "t1".into(),
+            branch: "feat/x".into(),
+        };
+        let selector = client
+            .ensure_task_worktree(&Ctx::background(), &root_path, "kiki-backend", &feature)
+            .unwrap();
+        assert_eq!(selector, root_path);
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(log.contains("worktree create"), "no worktree was made:\n{log}");
+        assert!(
+            !log.contains("agent launch") && !log.contains("--agent") && !log.contains("--prompt"),
+            "an agent was started for a worktree only:\n{log}"
+        );
+    }
+
+    #[test]
+    fn a_worktree_that_cannot_be_recorded_stops_the_launch_before_the_agent_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let mut client = script_client(dir.path(), &log, WITH_HANDLE);
+        client.on_worktree = Some(std::sync::Arc::new(|_: &str| Err(anyhow!("guardrail store is locked"))));
+        let spec = LaunchSpec::builder("cursor", "/tmp/repo", "ws-backend", "agent-1").build();
+        let err = client.launch(&Ctx::background(), &spec).unwrap_err().to_string();
+        assert_eq!(err, "guardrail store is locked");
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(!log.contains("agent launch"), "the agent started anyway:\n{log}");
     }
 
     #[test]

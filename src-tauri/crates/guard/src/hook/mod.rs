@@ -35,9 +35,30 @@ pub fn run(tool: &str) -> i32 {
         }
     };
     let agent = std::env::var("KIKI_AGENT").unwrap_or_default();
-    let _ = write!(stdout, "{}", gate(&home, tool, &raw, &agent, post::post_guard));
+    let task = std::env::var("KIKI_TASK").unwrap_or_default();
+    let _ = write!(
+        stdout,
+        "{}",
+        gate(
+            &home,
+            tool,
+            &raw,
+            Who {
+                agent: &agent,
+                task: &task
+            },
+            post::post_guard
+        )
+    );
     let _ = stdout.flush();
     0
+}
+
+/// The agent a hook runs for: `KIKI_AGENT`, and the task it works for (`KIKI_TASK`). Either may be empty.
+#[derive(Clone, Copy, Default)]
+pub struct Who<'a> {
+    pub agent: &'a str,
+    pub task: &'a str,
 }
 
 /// Asks the running app about this hook. A folder that is not a KIKI repository is allowed.
@@ -49,7 +70,7 @@ pub fn gate(
     home: impl AsRef<std::path::Path>,
     tool: AiTool,
     raw: &[u8],
-    agent: &str,
+    who: Who<'_>,
     post: impl Fn(&str, &[u8]) -> anyhow::Result<(bool, String)>,
 ) -> String {
     let input = inspect(raw);
@@ -68,7 +89,8 @@ pub fn gate(
     };
     let payload = marshal(&json!({
         "tool": tool.id(),
-        "agent": agent,
+        "agent": who.agent,
+        "task": who.task,
         "cwd": cwd,
         "event": event,
         "input": serde_json::from_slice(&reduce(raw)).unwrap_or(Value::Null),

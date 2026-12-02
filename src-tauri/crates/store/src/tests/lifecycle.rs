@@ -105,6 +105,33 @@ fn starting_a_run_marks_the_agent_doing_and_the_task_started() {
 }
 
 #[test]
+fn a_result_is_kept_while_the_agent_waits_and_cleared_when_it_works_again() {
+    let (_dir, db) = open_task_store();
+    let task = started_task(&db, "pending");
+    let finished = db
+        .record_task_run(
+            &RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).result("  - Wrote the file  "),
+        )
+        .unwrap();
+    assert_eq!(finished.runs[0].result, "- Wrote the file");
+    // Reading the terminal again without a result does not keep the old one.
+    let idle = db
+        .record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review))
+        .unwrap();
+    assert_eq!(idle.runs[0].result, "");
+    db.record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).result("- Done"))
+        .unwrap();
+    let working = db
+        .record_task_run(&RunUpdate::new(&task.id, "backend_runner", "running", RunPhase::Doing).result("- Done"))
+        .unwrap();
+    assert_eq!(working.runs[0].result, "", "a working agent has no result");
+    db.record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).result("- Done"))
+        .unwrap();
+    let resumed = db.resume_agent(&task.id, "backend_runner").unwrap();
+    assert_eq!(resumed.runs[0].result, "", "a comment sends the agent back to work");
+}
+
+#[test]
 fn run_updates_follow_the_phase_and_never_undo_a_completed_agent() {
     let (_dir, db) = open_task_store();
     let task = started_task(&db, "pending");
@@ -148,12 +175,31 @@ fn a_questions_block_round_trips_and_clears_when_the_agent_works() {
             detail: "The Jira key.".into(),
             options: Vec::new(),
             suggestion: "PROJ-12".into(),
+            ..Default::default()
         },
         AskQuestion {
             prompt: "Scope".into(),
             detail: "What should this cover?".into(),
             options: vec!["Website only".into(), "Website and mobile".into()],
             suggestion: "Website only".into(),
+            ..Default::default()
+        },
+        AskQuestion {
+            prompt: "Inputs".into(),
+            options: vec!["Ticket".into(), "Scope".into()],
+            multi: true,
+            ..Default::default()
+        },
+        AskQuestion {
+            prompt: "Note".into(),
+            optional: true,
+            ..Default::default()
+        },
+        AskQuestion {
+            prompt: "Details".into(),
+            options: vec!["Ticket".into(), "Branch".into()],
+            fields: true,
+            ..Default::default()
         },
     ];
     let waiting = db

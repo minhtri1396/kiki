@@ -29,6 +29,11 @@ fn write_waiting(b: &mut String, myself: &str, requesters: &[Requester], orchest
     true
 }
 
+/// Whether another agent's request starts this agent.
+pub(super) fn waits(myself: &str, requesters: &[Requester]) -> bool {
+    !requester_names(myself, requesters).is_empty()
+}
+
 /// "id (title)" for each requester other than the agent itself.
 fn requester_names(myself: &str, requesters: &[Requester]) -> Vec<String> {
     let mut list: Vec<String> = Vec::new();

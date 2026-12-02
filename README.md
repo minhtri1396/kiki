@@ -173,7 +173,7 @@ Open the **Agents** tab. Each card has an AI tool and a model. **New agent** add
 
 The editor tabs are:
 
-- **Prompt**: Role, Input, Output, Startup behavior, and Principles. KIKI joins them into the prompt. An input can be required, or it can have a default. **Preview** reads a field as markdown.
+- **Prompt**: Role, Input, Output, Startup behavior, and Principles. KIKI joins them into the prompt. An input can have a default value. When the user gives no input at all, the agent asks the user to confirm. **Preview** reads a field as markdown.
 - **Repositories**: turn a repository on, then set what the agent does there. **Readonly** keeps that repository read-only for this agent. Guide files are set on the repository, in the Repositories tab.
 - **Agents Coordination**: turn on the agents this one works with, then add messages. A message has **Send when** (the condition) and **What to send** (the content). Both are required. A third field says what the other agent reports back. When it is empty, no report is requested. Once it has text, you can allow a back-and-forth exchange of up to 20 loops.
 - **Connections**: the MCP servers this agent may call, with a note on how to use each one, and the CLI tools it may run.
@@ -219,7 +219,7 @@ The **Topology** tab draws what each agent may reach. Select an agent to highlig
 
 ### Agent files
 
-Agents live in `.kiki/agents` next to the app, as `<category>/<id>.md`. The embedded roles in `src-tauri/crates/agents/` are copied there the first time the folder has no agent files. After that the files are yours: an update to an embedded role does not overwrite an agent you already have. To start again from the current embedded roles, move `.kiki/agents` away (keep a copy of agents you edited) and restart KIKI. The roles read their repositories, services, collaborators, MCP servers, and Jira board from the launch prompt, so they do not depend on any other config file. A file stores the id, name, description, whether the agent is on, AI tool, model, repositories (with a note), `agents_coordination` (with `handoffs` as `when` and `send` pairs), MCP servers, tools, and the prompt. Guide files live on the repository, in `.kiki/repos`. The prompt body is the sections Role, Input, Output, Startup behavior, and Principles.
+Agents live in `.kiki/agents` next to the app, as `<category>/<id>.md`. Applying the Feature Implementation template writes those files when they are not already there. An agent file that is already there is left as it is, including one you edited. The roles read their repositories, services, collaborators, MCP servers, and Jira board from the launch prompt, so they do not depend on any other config file. A file stores the id, name, description, whether the agent is on, AI tool, model, repositories (with a note), `agents_coordination` (with `handoffs` as `when` and `send` pairs), MCP servers, tools, and the prompt. Guide files live on the repository, in `.kiki/repos`. The prompt body is the sections Role, Input, Output, Startup behavior, and Principles.
 
 | Group | Agents | Repository |
 | --- | --- | --- |
@@ -278,6 +278,6 @@ The layout follows Tauri v2:
 | --- | --- |
 | `src/` | The web UI (`index.html`, `app.css`, `app.js`, `transport.js`). |
 | `src-tauri/` | The Rust side: `tauri.conf.json`, `capabilities/`, `icons/`, and the `kiki` package (`src/` holds the window, menu, IPC command, loopback HTTP adapter, and command line). |
-| `src-tauri/crates/` | The libraries: `server` (the API and its services), `console` (launch prompts), `store` (SQLite), `jobs` (index setup), `guard` (guardrail policy and hook installers), `mcp`, `tools`, `agents` (embedded role files), and others. |
+| `src-tauri/crates/` | The libraries: `server` (the API and its services), `console` (launch prompts), `store` (SQLite), `jobs` (index setup), `guard` (guardrail policy and hook installers), `mcp`, `tools`, and others. |
 
 The web UI talks to the Rust core through one Tauri command, `api_request`. The same core also answers a loopback HTTP server, which the guardrail hooks use and which serves the UI in `--no-open` mode. See `AGENTS.md` for how to work in this repository.

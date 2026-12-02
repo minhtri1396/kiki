@@ -1,4 +1,4 @@
-//! Removing a task from Orca: its terminals, worktrees and, when no other task needs them, its group folder.
+//! Removing a task from Orca: its terminals and worktrees. The sidebar folder and the projects are shared and stay.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -38,53 +38,28 @@ impl Server {
                 }
             }
         }
-        self.store.delete_task(id).map_err(|err| task_error(&err))
+        self.store.delete_task(id).map_err(|err| task_error(&err))?;
+        // The store dropped the task's bindings; this publishes the folders that are left to the hooks.
+        let _ = self.guard_binder().unbind(id, None);
+        Ok(())
     }
 
     pub(crate) fn remove_task_from_orca(&self, ctx: &Ctx, task: &store::Task) -> Result<()> {
         let snap = self.load()?;
         let kinds = self.task_repo_kinds(task)?;
-        let (keep_group, keep_repos) = self.orca_group_still_used(task)?;
         let folders: BTreeMap<String, String> = kinds
             .iter()
             .map(|kind| (kind.clone(), snap.repo(kind).folder.trim().to_string()))
             .collect();
         let scope = orca::TaskScope {
             id: task.id.clone(),
-            group_id: task.group_id.clone(),
-            workspace: snap.workspace_id.clone(),
             slug: task.branch_slug.clone(),
             ticket: task_ticket(task),
             repos: kinds,
             folders,
             terminals: run_terminals(task),
-            keep_group,
-            keep_repos,
         };
         self.orca.remove_task(ctx, &scope)
-    }
-
-    /// Whether another started task of the same group still needs the Orca group, and which repositories.
-    pub(crate) fn orca_group_still_used(&self, task: &store::Task) -> Result<(bool, Vec<String>)> {
-        let group_id = task.group_id.trim();
-        if group_id.is_empty() {
-            return Ok((false, Vec::new()));
-        }
-        let mut keep_group = false;
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut keep_repos: Vec<String> = Vec::new();
-        for other in self.store.tasks()? {
-            if other.id == task.id || other.group_id.trim() != group_id || !uses_orca(&other) {
-                continue;
-            }
-            keep_group = true;
-            for kind in self.task_repo_kinds(&other)? {
-                if seen.insert(kind.clone()) {
-                    keep_repos.push(kind);
-                }
-            }
-        }
-        Ok((keep_group, keep_repos))
     }
 
     /// Every repository kind the task's agents use, without repeats. Each kind has its own worktree.

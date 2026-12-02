@@ -1,10 +1,7 @@
-//! The catalog of KIKI agents embedded in the binary.
-//! The documents live in `kiki-agents` and are compiled in by cargo.
+//! The catalog of KIKI agents.
 //!
-//! `catalog` lists the agents (built with a small builder), `peers`, `mcps` and `repos` hold the notes
+//! `catalog` lists the agents (built with a small builder). `peers`, `mcps` and `repos` hold the notes
 //! written into each agent's launch prompt.
-
-use anyhow::{anyhow, Result};
 
 mod catalog;
 mod mcps;
@@ -75,7 +72,7 @@ pub struct Use {
     pub parent_title: String,
 }
 
-/// One embedded instruction document the console can start.
+/// One catalog agent the console can start.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Agent {
     pub id: String,
@@ -92,35 +89,4 @@ pub struct Agent {
 /// Returns the catalog entry for an agent id.
 pub fn by_id(id: &str) -> Option<Agent> {
     CATALOG.iter().find(|a| a.id == id).cloned()
-}
-
-impl Agent {
-    /// Returns the embedded markdown for this agent.
-    pub fn body(&self) -> Result<String> {
-        let raw = kiki_agents::file(&self.file).ok_or_else(|| {
-            anyhow!(
-                "read embedded agent {}: open {}: file does not exist",
-                self.id,
-                self.file
-            )
-        })?;
-        let text = String::from_utf8_lossy(raw).into_owned();
-        if !text.contains("# Agent:") {
-            return Err(anyhow!("embedded agent {} has no document heading", self.id));
-        }
-        if text.contains("## Works with agents") || text.contains("**Agent ID:**") {
-            return Err(anyhow!(
-                "embedded agent {} repeats fields the launch prompt already includes",
-                self.id
-            ));
-        }
-        if text.contains("obsidian vault=") || text.contains("codegraph explore") || text.contains("codegraph_explore")
-        {
-            return Err(anyhow!(
-                "embedded agent {} contains index instructions the launch prompt adds",
-                self.id
-            ));
-        }
-        Ok(text)
-    }
 }

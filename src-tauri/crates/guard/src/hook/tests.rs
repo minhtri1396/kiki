@@ -25,7 +25,7 @@ fn gate_allows_when_the_app_is_down_and_blocks_when_it_refuses() {
         &home,
         AiTool::Cursor,
         format!(r#"{{"cwd":"{repo}","hook_event_name":"beforeShellExecution","command":"ls"}}"#).as_bytes(),
-        "",
+        Who::default(),
         down,
     );
     assert!(owned.contains(r#""permission":"allow""#), "app down = {owned}");
@@ -34,7 +34,7 @@ fn gate_allows_when_the_app_is_down_and_blocks_when_it_refuses() {
         &home,
         AiTool::Cursor,
         format!(r#"{{"cwd":"{other}","command":"ls"}}"#).as_bytes(),
-        "",
+        Who::default(),
         |_: &str, _: &[u8]| -> anyhow::Result<(bool, String)> {
             called.set(true);
             Err(anyhow::anyhow!("file does not exist"))
@@ -49,7 +49,7 @@ fn gate_allows_when_the_app_is_down_and_blocks_when_it_refuses() {
         &home,
         AiTool::Cursor,
         format!(r#"{{"cwd":"{repo}","hook_event_name":"beforeMCPExecution","server":"mcp-other"}}"#).as_bytes(),
-        "",
+        Who::default(),
         |_: &str, _: &[u8]| -> anyhow::Result<(bool, String)> {
             Ok((
                 false,
@@ -114,7 +114,10 @@ fn gate_posts_the_reduced_payload_with_the_tool_id() {
         &home,
         AiTool::Gemini,
         format!(r#"{{"cwd":"{repo}","hook_event_name":"BeforeTool","prompt":"x"}}"#).as_bytes(),
-        "reader",
+        Who {
+            agent: "reader",
+            task: "t1",
+        },
         |url: &str, body: &[u8]| {
             *seen.borrow_mut() = format!("{url} {}", String::from_utf8_lossy(body));
             Ok((false, "no".to_string()))
@@ -126,6 +129,7 @@ fn gate_posts_the_reduced_payload_with_the_tool_id() {
     let body: Value = serde_json::from_str(&seen["http://app ".len()..]).unwrap();
     assert_eq!(body["tool"], "gemini");
     assert_eq!(body["agent"], "reader");
+    assert_eq!(body["task"], "t1");
     assert_eq!(body["cwd"], repo.as_str());
     assert_eq!(body["event"], "BeforeTool");
     assert!(body["input"].get("prompt").is_none());

@@ -5,6 +5,7 @@ use std::path::Path as FsPath;
 
 use crate::*;
 
+mod bindings;
 mod groups;
 mod lifecycle;
 mod misc;

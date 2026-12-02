@@ -114,10 +114,11 @@ pub(crate) fn migrate_ids(db: &Connection) -> Result<()> {
 			ask_options TEXT NOT NULL DEFAULT '[]',
 			started_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL,
+			result TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (task_id, agent_id)
 		)",
-        "INSERT INTO task_runs_text (task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at)
-			SELECT CAST(task_id AS TEXT), agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at FROM task_runs",
+        "INSERT INTO task_runs_text (task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at, result)
+			SELECT CAST(task_id AS TEXT), agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at, result FROM task_runs",
         "DROP TABLE task_runs",
         "ALTER TABLE task_runs_text RENAME TO task_runs",
     ];

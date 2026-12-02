@@ -46,13 +46,12 @@ impl Server {
         let home = self.hook_home()?;
         let exe = guard_executable()?;
         let url = kg::listen_url(addr);
-        let bindings = {
+        {
             let mut state = self.guard.lock().unwrap_or_else(|e| e.into_inner());
             state.home = home.clone();
             state.url = url.clone();
-            state.bindings.clone()
-        };
-        self.guard_binder().publish(&home, &url, &bindings)?;
+        }
+        self.guard_binder().publish(&home, &url)?;
         let cfg = self.load_tools()?;
         self.apply_guardrails(&home, &exe, cfg.guardrails_on())
     }

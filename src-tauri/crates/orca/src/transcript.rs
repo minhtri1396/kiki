@@ -9,11 +9,18 @@ pub struct Question {
     pub prompt: String,
     pub detail: String,
     pub options: Vec<String>,
-    /// An answer the agent suggests. Empty when it has none.
+    /// An answer the agent suggests. Empty when it has none. For a multi question it lists
+    /// the suggested options, separated by `;`.
     pub suggestion: String,
+    /// `A: multi`. The user may choose any number of the options, or none.
+    pub multi: bool,
+    /// `A: optional`. The user may leave the typed answer empty.
+    pub optional: bool,
+    /// `A: fields`. Each option is a field name with its own box. The user fills the ones they want.
+    pub fields: bool,
 }
 
-/// Ask is a question an agent left for the user.
+/// Ask is what an agent left for the user: a question, or the result of its work.
 /// `questions` is the questions block. `prompt` and `options` are the single question
 /// recognized when the agent did not use that block.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -21,6 +28,8 @@ pub struct Ask {
     pub prompt: String,
     pub options: Vec<String>,
     pub questions: Vec<Question>,
+    /// The summary from a result block: the agent finished its work and waits for the user to approve it.
+    pub result: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +45,7 @@ struct Spoken {
 
 static OPTION_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:[0-9]+[.)]|[-*•]|[❯›])[\t\n\x0C\r ]+(.+)$").unwrap());
+static WORKED_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^worked for [0-9]").unwrap());
 static VERSION_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^v[0-9]{4}\.").unwrap());
 static SHELL_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^@\t\n\x0C\r ]+@[^\t\n\x0C\r ]+").unwrap());
 static USER_ASK: LazyLock<Regex> = LazyLock::new(|| {
@@ -53,6 +63,19 @@ pub fn transcript(screen: &str) -> (String, Ask) {
             text,
             Ask {
                 questions,
+                ..Ask::default()
+            },
+        );
+    }
+    if let Some((result, range)) = result_block(screen) {
+        let mut cleaned = String::new();
+        cleaned.push_str(&screen[..range.start]);
+        cleaned.push_str(&screen[range.end..]);
+        let (text, _) = transcript_body(&cleaned);
+        return (
+            text,
+            Ask {
+                result,
                 ..Ask::default()
             },
         );
@@ -153,6 +176,11 @@ fn question_at_end(lines: &[Spoken]) -> Option<(Ask, usize)> {
 
 /// Terminal decoration that is not part of what the agent said.
 fn chrome_line(line: &str) -> bool {
+    // The frame around the input box is drawn with these characters.
+    let framed = line.trim_matches(|c: char| c.is_whitespace() || ('\u{2500}'..='\u{257f}').contains(&c));
+    if framed.len() != line.len() {
+        return chrome_line(framed);
+    }
     let lower = line.to_lowercase();
     if lower.contains("pasted text")
         || lower.contains("run everything")
@@ -161,6 +189,12 @@ fn chrome_line(line: &str) -> bool {
         || lower.starts_with("tip:")
         || lower == "cursor agent"
         || lower == "auto"
+        || lower.starts_with("auto \u{b7}")
+        || lower.contains("always-approve")
+        || lower.contains("shift+tab")
+        || lower.contains("ctrl+x:")
+        || lower.ends_with("[unified]")
+        || WORKED_LINE.is_match(line)
         || line.starts_with("~/")
         || (line.contains('@') && line.contains("cursor-agent"))
     {
@@ -196,17 +230,17 @@ fn user_question(line: &str) -> bool {
 const QUESTIONS_START: &str = "===== QUESTIONS =====";
 const QUESTIONS_END: &str = "===== END QUESTIONS =====";
 
-/// The last finished questions block, when nothing the agent said comes after it.
-fn questions_block(screen: &str) -> Option<(Vec<Question>, std::ops::Range<usize>)> {
-    let start = screen.rfind(QUESTIONS_START)?;
-    let body_at = start + QUESTIONS_START.len();
-    let end_rel = screen[body_at..].find(QUESTIONS_END)?;
+const RESULT_START: &str = "===== RESULT =====";
+const RESULT_END: &str = "===== END RESULT =====";
+
+/// The body and the range of the last finished block between `open` and `close`, when nothing the agent said
+/// comes after it.
+fn last_block<'a>(screen: &'a str, open: &str, close: &str) -> Option<(&'a str, std::ops::Range<usize>)> {
+    let start = screen.rfind(open)?;
+    let body_at = start + open.len();
+    let end_rel = screen[body_at..].find(close)?;
     let body_end = body_at + end_rel;
-    let end = body_end + QUESTIONS_END.len();
-    let questions = parse_questions(&screen[body_at..body_end]);
-    if questions.is_empty() {
-        return None;
-    }
+    let end = body_end + close.len();
     let trailing = screen[end..].lines().any(|line| {
         let line = line.trim();
         !line.is_empty() && !chrome_line(line)
@@ -214,7 +248,39 @@ fn questions_block(screen: &str) -> Option<(Vec<Question>, std::ops::Range<usize
     if trailing {
         return None;
     }
-    Some((questions, start..end))
+    Some((&screen[body_at..body_end], start..end))
+}
+
+/// The last finished questions block, when nothing the agent said comes after it.
+fn questions_block(screen: &str) -> Option<(Vec<Question>, std::ops::Range<usize>)> {
+    let (body, range) = last_block(screen, QUESTIONS_START, QUESTIONS_END)?;
+    let questions = parse_questions(body);
+    if questions.is_empty() {
+        return None;
+    }
+    Some((questions, range))
+}
+
+/// The summary of the last finished result block, when nothing the agent said comes after it.
+/// The instruction in the launch prompt has the same two lines; its body is not a result.
+fn result_block(screen: &str) -> Option<(String, std::ops::Range<usize>)> {
+    let (body, range) = last_block(screen, RESULT_START, RESULT_END)?;
+    if body.contains("The block ends with this line") {
+        return None;
+    }
+    let summary: Vec<String> = body
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| match line.strip_prefix("\u{2022} ") {
+            Some(item) => format!("- {item}"),
+            None => line.to_string(),
+        })
+        .collect();
+    if summary.is_empty() {
+        return None;
+    }
+    Some((summary.join("\n"), range))
 }
 
 /// Questions inside one block. `A: choice` takes the following `-` lines; anything else is typed.
@@ -223,7 +289,7 @@ fn parse_questions(body: &str) -> Vec<Question> {
     let mut current: Option<Question> = None;
     let mut choosing = false;
     let mut suggesting = false;
-    for raw in body.lines() {
+    for raw in split_inline_suggestions(body) {
         let line = raw.trim();
         if line.is_empty() {
             continue;
@@ -246,7 +312,11 @@ fn parse_questions(body: &str) -> Vec<Question> {
         };
         if let Some(kind) = line.strip_prefix("A:") {
             suggesting = false;
-            choosing = matches!(kind.trim().to_ascii_lowercase().as_str(), "choice" | "choose");
+            let kind = kind.trim().to_ascii_lowercase();
+            question.multi = matches!(kind.as_str(), "multi" | "multiple" | "multi choice" | "multi-choice");
+            question.optional = matches!(kind.as_str(), "optional" | "text optional" | "optional text");
+            question.fields = matches!(kind.as_str(), "fields" | "field");
+            choosing = question.multi || question.fields || matches!(kind.as_str(), "choice" | "choose");
             if !choosing {
                 question.options.clear();
             }
@@ -258,13 +328,20 @@ fn parse_questions(body: &str) -> Vec<Question> {
             continue;
         }
         if choosing {
-            if let Some(option) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            if let Some(option) = option_text(line) {
                 suggesting = false;
-                let option = option.trim();
                 if !option.is_empty() {
                     question.options.push(option.to_string());
                 }
                 continue;
+            }
+            // A long option wraps on the terminal. The next line continues that option.
+            if !suggesting {
+                if let Some(last) = question.options.last_mut() {
+                    last.push(' ');
+                    last.push_str(line);
+                    continue;
+                }
             }
         }
         if suggesting {
@@ -278,6 +355,32 @@ fn parse_questions(body: &str) -> Vec<Question> {
     }
     push_question(&mut questions, current);
     questions
+}
+
+/// A terminal that draws markdown joins a `S:` line onto the option above it, as in `- Soft delete S: Soft delete`.
+/// Splits such a line back into the option and the `S:` line.
+fn split_inline_suggestions(body: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for raw in body.lines() {
+        let line = raw.trim();
+        let marked = ["Q:", "A:", "S:"].iter().any(|mark| line.starts_with(mark));
+        match line.find(" S: ") {
+            Some(at) if !marked && option_text(line).is_some() => {
+                lines.push(line[..at].to_string());
+                lines.push(line[at + 1..].to_string());
+            }
+            _ => lines.push(line.to_string()),
+        }
+    }
+    lines
+}
+
+/// The text of an option line. The agent writes `- `, and a terminal may draw it as `*` or a dot.
+fn option_text(line: &str) -> Option<&str> {
+    ["- ", "* ", "\u{2022} ", "\u{b7} "]
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .map(str::trim)
 }
 
 fn append_suggestion(question: &mut Question, text: &str) {
@@ -388,12 +491,14 @@ mod tests {
                     detail: "The Jira key.".into(),
                     options: Vec::new(),
                     suggestion: "PROJ-12".into(),
+                    ..Default::default()
                 },
                 Question {
                     prompt: "Scope".into(),
                     detail: "What should this cover?".into(),
                     options: vec!["Website only".into(), "Website and mobile".into()],
                     suggestion: "Website only".into(),
+                    ..Default::default()
                 },
             ]
         );
@@ -412,5 +517,119 @@ mod tests {
         let (text, ask) = transcript(screen);
         assert!(ask.questions.is_empty(), "ask = {ask:?}");
         assert!(text.contains("The block begins"), "text = {text:?}");
+    }
+
+    #[test]
+    fn a_wrapped_option_and_drawn_bullets_still_parse() {
+        let screen = "Need one answer.\n===== QUESTIONS =====\nQ: Inputs\nDo you want to give inputs?\nA: choice\n\u{2022} Yes, I want to give\nsome inputs\n\u{2022} No, continue without inputs\nS: No, continue without inputs\n===== END QUESTIONS =====\n";
+        let (_, ask) = transcript(screen);
+        assert_eq!(ask.questions.len(), 1, "ask = {ask:?}");
+        assert_eq!(
+            ask.questions[0].options,
+            vec!["Yes, I want to give some inputs", "No, continue without inputs"]
+        );
+        assert_eq!(ask.questions[0].suggestion, "No, continue without inputs");
+        assert_eq!(ask.questions[0].detail, "Do you want to give inputs?");
+    }
+
+    #[test]
+    fn multi_and_optional_questions_are_marked() {
+        let screen = "Need input.\n===== QUESTIONS =====\nQ: Inputs\nWhich do you give?\nA: multi\n- Ticket\n- Scope\nS: Ticket; Scope\n\nQ: Note\nAnything to add?\nA: optional\n\nQ: Details\nWhich do you give?\nA: fields\n- Ticket\n- Branch\n\nQ: Name\nYour name?\nA: text\n===== END QUESTIONS =====\n";
+        let (_, ask) = transcript(screen);
+        assert_eq!(ask.questions.len(), 4, "ask = {ask:?}");
+        let [inputs, note, details, name] = &ask.questions[..] else {
+            panic!("{ask:?}")
+        };
+        assert!(inputs.multi && !inputs.optional);
+        assert_eq!(inputs.options, vec!["Ticket", "Scope"]);
+        assert_eq!(inputs.suggestion, "Ticket; Scope");
+        assert!(note.optional && !note.multi && note.options.is_empty());
+        assert!(details.fields && !details.multi && details.options == vec!["Ticket", "Branch"]);
+        assert!(!name.optional && !name.multi && !name.fields);
+    }
+
+    #[test]
+    fn a_block_drawn_by_the_terminal_still_becomes_questions() {
+        // The `S:` lines are joined onto the last option, the end line onto the last `S:` line,
+        // and the screen ends with the timing and the input box frame.
+        let screen = [
+            "No file was created.",
+            "===== QUESTIONS =====",
+            "Q: Area",
+            "Which area folder should hold the requirement?",
+            "A: choice",
+            "\u{2022} admin (Recommended)",
+            "\u{2022} user S: admin",
+            "Q: UserFields",
+            "Which fields does a user record have?",
+            "A: multi",
+            "\u{2022} Email",
+            "\u{2022} Status S: Email",
+            "Q: GuideMissing",
+            "How should I proceed?",
+            "A: choice",
+            "\u{2022} Write with defaults (Recommended)",
+            "\u{2022} Wait for setup S: Write with defaults ===== END QUESTIONS =====",
+            "Worked for 30s",
+            "\u{2514}\u{2500}\u{2500}\u{2500}\u{2500} Auto \u{b7} always-approve \u{2518}",
+        ]
+        .join("\n");
+        let (text, ask) = transcript(&screen);
+        assert_eq!(text, "No file was created.", "text = {text:?}");
+        assert_eq!(ask.questions.len(), 3, "ask = {ask:?}");
+        assert_eq!(ask.questions[0].options, vec!["admin (Recommended)", "user"]);
+        assert_eq!(ask.questions[0].suggestion, "admin");
+        assert_eq!(ask.questions[1].options, vec!["Email", "Status"]);
+        assert_eq!(ask.questions[1].suggestion, "Email");
+        assert_eq!(ask.questions[2].suggestion, "Write with defaults");
+        assert_eq!(ask.questions[2].options.len(), 2);
+    }
+
+    #[test]
+    fn the_status_bar_under_the_questions_is_not_the_agent_speaking() {
+        let screen = [
+            "No file was created.",
+            "===== QUESTIONS =====",
+            "Q: Area",
+            "Which area folder should hold the requirement?",
+            "A: choice",
+            "\u{2022} admin (Recommended)",
+            "\u{2022} user S: admin ===== END QUESTIONS =====",
+            "Shift+Tab:mode  \u{2502}  Ctrl+x:shortcuts                         [unified]|[]",
+        ]
+        .join("\n");
+        let (_, ask) = transcript(&screen);
+        assert_eq!(ask.questions.len(), 1, "ask = {ask:?}");
+        assert_eq!(ask.questions[0].options, vec!["admin (Recommended)", "user"]);
+    }
+
+    #[test]
+    fn a_result_block_marks_the_work_as_finished() {
+        let screen = [
+            "Thinking",
+            "The file is written.",
+            "===== RESULT =====",
+            "\u{2022} Wrote admin/user_management/requirement.html",
+            "\u{2022} Open: none ===== END RESULT =====",
+            "Worked for 30s",
+            "Shift+Tab:mode  \u{2502}  Ctrl+x:shortcuts          [unified]|[]",
+        ]
+        .join("\n");
+        let (text, ask) = transcript(&screen);
+        assert_eq!(
+            ask.result, "- Wrote admin/user_management/requirement.html\n- Open: none",
+            "ask = {ask:?}"
+        );
+        assert!(ask.questions.is_empty());
+        assert_eq!(text, "Thinking\nThe file is written.", "text = {text:?}");
+    }
+
+    #[test]
+    fn the_result_instruction_and_later_speech_are_not_a_result() {
+        let echoed = "The block begins with this line:\n===== RESULT =====\nThe block ends with this line:\n===== END RESULT =====\n";
+        assert!(transcript(echoed).1.result.is_empty());
+        // The agent kept going after the block, so the block is old.
+        let later = "===== RESULT =====\n- Done\n===== END RESULT =====\nOne more thing: I changed my mind.";
+        assert!(transcript(later).1.result.is_empty());
     }
 }

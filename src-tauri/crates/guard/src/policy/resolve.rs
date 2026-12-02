@@ -19,7 +19,8 @@ pub fn resolve(q: impl Borrow<Query>) -> Resolution {
     STEPS.iter().find_map(|step| step(q, &cwd)).unwrap_or_default()
 }
 
-/// The agent named by `KIKI_AGENT`, when it exists and may use the folder.
+/// The agent named by `KIKI_AGENT`, when it exists and may use the folder. A worktree KIKI started the agent
+/// in counts only for the task named by `KIKI_TASK`, so a task's worktree is not open to another task's agent.
 fn named_agent(q: &Query, cwd: &str) -> Option<Resolution> {
     let id = q.agent.trim();
     if id.is_empty() {
@@ -28,20 +29,26 @@ fn named_agent(q: &Query, cwd: &str) -> Option<Resolution> {
     let Some(policy) = policy_by_id(&q.policies, id) else {
         return Some(Resolution::denied(format!("Guardrail: agent {id} is not available.")));
     };
-    if !inside_any(&policy.roots, cwd) && binding_worktree(&q.bindings, id, cwd).is_none() {
+    if !inside_any(&policy.roots, cwd) && binding_worktree(q, id, cwd).is_none() {
         return Some(Resolution::denied(format!(
             "Guardrail: agent {id} is not allowed to use this folder."
         )));
     }
-    Some(Resolution::used(match binding_worktree(&q.bindings, id, cwd) {
+    Some(Resolution::used(match binding_worktree(q, id, cwd) {
         Some(binding) => with_binding(policy, binding),
         None => policy,
     }))
 }
 
-/// The agent KIKI started in the worktree that holds the folder (the latest one wins).
+/// The agent KIKI started in the worktree that holds the folder (the latest one wins). The task is only
+/// compared when the hook knows it.
 fn bound_agent(q: &Query, cwd: &str) -> Option<Resolution> {
-    let binding = q.bindings.iter().rev().find(|b| inside(&b.worktree, cwd))?;
+    let task = q.task.trim();
+    let binding = q
+        .bindings
+        .iter()
+        .rev()
+        .find(|b| inside(&b.worktree, cwd) && (task.is_empty() || b.task_id == task))?;
     let Some(policy) = policy_by_id(&q.policies, &binding.agent_id) else {
         return Some(Resolution::denied(format!(
             "Guardrail: agent {} is not available.",
@@ -81,8 +88,11 @@ fn policy_by_id(list: &[Policy], id: &str) -> Option<Policy> {
         .cloned()
 }
 
-fn binding_worktree<'a>(list: &'a [Binding], id: &str, cwd: &str) -> Option<&'a Binding> {
-    list.iter()
+/// The newest worktree that holds `cwd` and was started for this agent and this task.
+fn binding_worktree<'a>(q: &'a Query, id: &str, cwd: &str) -> Option<&'a Binding> {
+    let task = q.task.trim();
+    q.bindings
+        .iter()
         .rev()
-        .find(|b| b.agent_id.to_lowercase() == id.to_lowercase() && inside(&b.worktree, cwd))
+        .find(|b| b.agent_id.to_lowercase() == id.to_lowercase() && b.task_id == task && inside(&b.worktree, cwd))
 }

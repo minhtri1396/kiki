@@ -21,14 +21,24 @@ fn feature_ticket_pattern() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^[A-Z][A-Z0-9]{1,9}-[0-9]+$").unwrap())
 }
 
-/// ProjectName is the Orca project that holds one repo for a workspace.
+/// ProjectName is the Orca project that holds one repo of a workspace: `kiki-{workspace}-{repo}`. Orca keeps
+/// one project per folder, so every task and group shares it.
 pub fn project_name(workspace: &str, repo: &str) -> Result<String> {
     let workspace = workspace.trim();
     let repo = repo.trim();
     if workspace.is_empty() || repo.is_empty() {
         return Err(anyhow!("workspace and repo are required to name the Orca project"));
     }
-    Ok(format!("{workspace}-{repo}"))
+    Ok(format!("kiki-{workspace}-{repo}"))
+}
+
+/// WorkspaceFolderName is the Orca sidebar folder that holds the projects of a workspace: `kiki-{workspace}`.
+pub fn workspace_folder_name(workspace: &str) -> Result<String> {
+    let workspace = workspace.trim();
+    if workspace.is_empty() {
+        return Err(anyhow!("workspace is required to name the Orca folder"));
+    }
+    Ok(format!("kiki-{workspace}"))
 }
 
 /// ValidTaskID reports whether id can name an Orca folder, project, or worktree.
@@ -48,19 +58,20 @@ pub fn valid_ticket(ticket: &str) -> bool {
     ticket.is_empty() || feature_ticket_pattern().is_match(&ticket)
 }
 
-/// FeatureProjectName is the Orca project for one repo of one group.
-/// The parts are the workspace, the group id, and the repo.
-pub fn feature_project_name(workspace: &str, group_id: &str, repo: &str) -> Result<String> {
-    let workspace = workspace.trim();
-    let group_id = group_id.trim();
-    let repo = repo.trim();
-    if workspace.is_empty() || repo.is_empty() {
-        return Err(anyhow!("workspace and repo are required to name the Orca project"));
-    }
-    if !feature_task_pattern().is_match(group_id) {
-        return Err(anyhow!("group id is not valid"));
-    }
-    Ok(format!("{workspace}-{group_id}-{repo}"))
+/// The label of the main worktree of a project. The task worktrees sit beside it.
+pub const MAIN_WORKTREE_NAME: &str = "main";
+
+/// TaskWorktreeName is the sidebar name of a task's worktree: `Group: {group_id} - Task: {task_id}`.
+pub fn task_worktree_name(group_id: &str, task_id: &str) -> String {
+    format!("Group: {} - Task: {}", group_id.trim(), task_id.trim())
+}
+
+/// Whether a worktree named `name` belongs to task `task_id`: it is named `... Task: {task_id}`, or it still has
+/// the bare task id because a launch stopped before the worktree was renamed.
+pub(crate) fn names_task_worktree(name: &str, task_id: &str) -> bool {
+    let name = name.trim();
+    let task_id = task_id.trim();
+    !task_id.is_empty() && (name == task_id || name.ends_with(&format!("Task: {task_id}")))
 }
 
 /// FeatureBranch is the git branch for the worktree created for one repo of a task.
@@ -96,18 +107,15 @@ mod tests {
 
     #[test]
     fn feature_names() {
-        let project = feature_project_name("studio", "12", "backend").unwrap();
-        assert_eq!(project, "studio-12-backend");
         let id = "550e8400-e29b-41d4-a716-446655440000";
-        let named = feature_project_name("studio", id, "backend").unwrap();
-        assert_eq!(named, format!("studio-{id}-backend"));
         let ulid = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-        let named = feature_project_name("studio", ulid, "backend").unwrap();
-        assert_eq!(named, format!("studio-{ulid}-backend"));
-        assert!(
-            feature_project_name("studio", "0", "backend").is_err(),
-            "group id 0 was accepted"
-        );
+        assert_eq!(task_worktree_name(" 4 ", " 12 "), "Group: 4 - Task: 12");
+        assert!(names_task_worktree("Group: 4 - Task: 12", "12"));
+        assert!(names_task_worktree("Task: 12", "12"), "the older name is still found");
+        assert!(names_task_worktree(" 12 ", "12"));
+        assert!(!names_task_worktree("Group: 4 - Task: 112", "12"));
+        assert!(!names_task_worktree("main", "12") && !names_task_worktree("main", ""));
+        assert_eq!(MAIN_WORKTREE_NAME, "main");
         assert!(
             valid_task_id(id) && !valid_task_id("550E8400-E29B-41D4-A716-446655440000"),
             "uuid task id check failed"
@@ -115,10 +123,6 @@ mod tests {
         assert!(
             valid_task_id(ulid) && !valid_task_id("01ARZ3NDEKTSV4RRFFQ69G5FAI") && !valid_task_id(&ulid.to_lowercase()),
             "ulid task id check failed"
-        );
-        assert!(
-            feature_project_name("", "12", "backend").is_err(),
-            "empty workspace was accepted"
         );
 
         let branch = feature_branch("ge-12", "add_shopping_cart", "document").unwrap();
@@ -133,12 +137,14 @@ mod tests {
     }
 
     #[test]
-    fn project_name_needs_both_parts() {
-        assert_eq!(project_name(" ws ", " repo ").unwrap(), "ws-repo");
+    fn project_and_folder_names() {
+        assert_eq!(project_name(" ws ", " repo ").unwrap(), "kiki-ws-repo");
         assert_eq!(
             project_name("", "repo").unwrap_err().to_string(),
             "workspace and repo are required to name the Orca project"
         );
+        assert_eq!(workspace_folder_name(" ws ").unwrap(), "kiki-ws");
+        assert!(workspace_folder_name("").is_err());
         assert!(valid_ticket("") && valid_ticket("ge-12") && !valid_ticket("nope"));
         assert!(valid_branch_slug("add_cart") && !valid_branch_slug("Add"));
     }

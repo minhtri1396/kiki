@@ -4,7 +4,7 @@
 
 mod apply;
 mod controller;
-mod presets;
+pub(crate) mod presets;
 
 pub(crate) use controller::TemplateController;
 

@@ -9,7 +9,7 @@ use super::TaskRun;
 use crate::db::{ensure_columns, text};
 use crate::tasks::{ErrTaskNotFound, Task};
 
-const RUN_SELECT: &str = "SELECT task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at FROM task_runs";
+const RUN_SELECT: &str = "SELECT task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at, result FROM task_runs";
 
 pub(crate) struct RunRepo<'a> {
     db: &'a Connection,
@@ -32,6 +32,7 @@ impl<'a> RunRepo<'a> {
 		ask_options TEXT NOT NULL DEFAULT '[]',
 		started_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL,
+		result TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (task_id, agent_id)
 	)",
         )?;
@@ -41,6 +42,7 @@ impl<'a> RunRepo<'a> {
             &[
                 ("ask_prompt", "ask_prompt TEXT NOT NULL DEFAULT ''"),
                 ("ask_options", "ask_options TEXT NOT NULL DEFAULT '[]'"),
+                ("result", "result TEXT NOT NULL DEFAULT ''"),
             ],
         )
     }
@@ -56,6 +58,7 @@ impl<'a> RunRepo<'a> {
 			log = '',
 			ask_prompt = '',
 			ask_options = '[]',
+			result = '',
 			started_at = excluded.started_at,
 			updated_at = excluded.updated_at",
             params![task_id, agent_id, terminal, stamp, stamp],
@@ -96,10 +99,19 @@ impl<'a> RunRepo<'a> {
         Ok(())
     }
 
-    /// Marks the terminal running again and clears the question, after the user replied.
+    /// Stores the summary of the work the agent finished; empty while it has not finished.
+    pub(crate) fn set_result(&self, task_id: &str, agent_id: &str, result: &str) -> Result<()> {
+        self.db.execute(
+            "UPDATE task_runs SET result = ? WHERE task_id = ? AND agent_id = ?",
+            params![result.trim(), task_id, agent_id],
+        )?;
+        Ok(())
+    }
+
+    /// Marks the terminal running again and clears the question and the result, after the user replied.
     pub(crate) fn mark_running(&self, task_id: &str, agent_id: &str, stamp: &str) -> Result<()> {
         self.db.execute(
-            "UPDATE task_runs SET orca_status = 'running', ask_prompt = '', ask_options = '[]', updated_at = ? WHERE task_id = ? AND agent_id = ?",
+            "UPDATE task_runs SET orca_status = 'running', ask_prompt = '', ask_options = '[]', result = '', updated_at = ? WHERE task_id = ? AND agent_id = ?",
             params![stamp, task_id, agent_id],
         )?;
         Ok(())
@@ -152,6 +164,7 @@ fn scan_runs(stmt: &mut rusqlite::Statement<'_>) -> Result<Vec<TaskRun>> {
             ask_questions,
             started_at: text(row, 7)?,
             updated_at: text(row, 8)?,
+            result: text(row, 9)?,
         });
     }
     Ok(out)

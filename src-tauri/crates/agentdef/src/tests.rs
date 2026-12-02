@@ -1,18 +1,6 @@
-//! Catalog and document checks.
+//! Catalog checks.
 
 use crate::*;
-
-#[test]
-fn embedded_documents_match_the_launch_prompt() {
-    for agent in CATALOG.iter() {
-        let body = agent.body().unwrap_or_else(|e| panic!("{}: {e:#}", agent.id));
-        assert!(
-            !body.contains("WAIT FOR A REQUEST."),
-            "{} repeats the launch prompt's wait instruction",
-            agent.id
-        );
-    }
-}
 
 #[test]
 fn catalog_ids_are_unique_and_ordered_for_the_console() {
@@ -68,17 +56,4 @@ fn guide_names() {
     assert_eq!(guide_file(" CLAUDE.md "), "CLAUDE.md");
     assert!(valid_guide("") && valid_guide("notes.MD"));
     assert!(!valid_guide("a/b.md") && !valid_guide(".md") && !valid_guide("notes.txt"));
-}
-
-#[test]
-fn missing_documents_are_reported() {
-    let agent = Agent {
-        id: "x".into(),
-        file: "requirement/none.md".into(),
-        ..Default::default()
-    };
-    assert_eq!(
-        agent.body().unwrap_err().to_string(),
-        "read embedded agent x: open requirement/none.md: file does not exist"
-    );
 }

@@ -165,26 +165,17 @@ if [ "$1" = "status" ]; then
   printf '%s\n' '{{"ok":true,"result":{{"app":{{"running":true}}}}}}'
   exit 0
 fi
-if [ "$1" = "project" ] && [ "$2" = "setups" ]; then
-  printf '%s\n' '{{"ok":true,"result":{{"setups":[{{"id":"setup_doc","displayName":"kiki-{gid}-document","projectId":"p1","path":"/tmp/doc"}}]}}}}'
-  exit 0
-fi
 printf '%s\n' '{{"ok":true}}'
 "#,
-        log = log.display(),
-        gid = group.id
+        log = log.display()
     );
     write_script(&script, &body);
     let methods: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let seen = methods.clone();
-    let group_name = group.id.clone();
     app.orca = orca::Client {
         bin: script.to_string_lossy().into_owned(),
         runtime: Some(Arc::new(move |_ctx, method, _params| {
             seen.lock().unwrap().push(method.to_string());
-            if method == "projectGroup.list" {
-                return Ok(json!({"groups": [{"id": "g1", "name": group_name}]}));
-            }
             Ok(json!({}))
         })),
         ..Default::default()
@@ -195,13 +186,14 @@ printf '%s\n' '{{"ok":true}}'
     for want in [
         "terminal close --terminal term_plan --tab --json",
         "worktree rm --worktree branch:feat/GE-12-ship_billing-docs --json",
-        "project setup-delete --setup setup_doc --force --json",
     ] {
         assert!(got.contains(want), "log missing {want:?}\n{got}");
     }
-    assert_eq!(
-        methods.lock().unwrap().join(","),
-        "projectGroup.list,projectGroup.delete"
+    assert!(!got.contains("setup-delete"), "a shared project was removed\n{got}");
+    assert!(
+        methods.lock().unwrap().is_empty(),
+        "the shared folder was touched: {:?}",
+        methods.lock().unwrap()
     );
     let left = app.store.tasks().unwrap();
     assert!(left.is_empty(), "left = {left:?}");

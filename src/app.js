@@ -2990,6 +2990,13 @@ function agentRepositoryUses(agent) {
   return (agent.repos || []).map((kind) => ({ kind, description: "" }));
 }
 
+/** The repository an agent starts in: the first one it may change. An agent that only reads keeps its first one. */
+function homeRepo(agent) {
+  const uses = agentRepositoryUses(agent);
+  const own = uses.find((use) => !use.readonly);
+  return (own || uses[0] || {}).kind || "";
+}
+
 function workflowRepo(kind) {
   return (state.data.repos || []).find((repo) => repo.kind === kind) || null;
 }
@@ -4483,6 +4490,7 @@ function openLaunch(id) {
     line.textContent = text;
     repos.append(line);
   }
+  select.value = homeRepo(agent);
   showWorktree();
   document.querySelector("#launch-note").value = "";
   const prompt = document.querySelector("#launch-prompt");
@@ -4766,7 +4774,7 @@ async function openAgentPrompt(id) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         note: "",
-        repo: agent.repos[0],
+        repo: homeRepo(agent),
         agent: choice.tool,
         model: choice.model,
       }),
@@ -4787,6 +4795,23 @@ async function openPromptReader() {
   document.querySelector("#prompt-reader").showModal();
 }
 
+/** Shows `text` in a result box. While `busy`, a spinner on the right says the work is still going. */
+function setResult(box, text, busy) {
+  box.classList.toggle("busy", !!busy);
+  box.textContent = "";
+  if (!busy) {
+    box.textContent = text;
+    return;
+  }
+  const label = document.createElement("span");
+  label.textContent = text;
+  const spinner = document.createElement("span");
+  spinner.className = "spinner";
+  spinner.setAttribute("role", "status");
+  spinner.setAttribute("aria-label", "Working");
+  box.append(label, spinner);
+}
+
 async function launch() {
   const button = document.querySelector("#launch-go");
   button.disabled = true;
@@ -4794,7 +4819,7 @@ async function launch() {
   result.hidden = false;
   result.classList.remove("error");
   const label = orchestratorLabel();
-  result.textContent = "Starting on " + label + "…";
+  setResult(result, "Starting on " + label + "…", true);
   try {
     const data = await api("/api/agents/" + state.agentId + "/launch", {
       method: "POST",
@@ -4803,16 +4828,18 @@ async function launch() {
     });
     const launch = data.launch;
     result.classList.toggle("error", launch.status !== "ok");
-    result.textContent = launch.status === "ok"
-      ? "Started on " + label + ". Detail:\n" + launch.detail
-      : launch.detail;
+    setResult(
+      result,
+      launch.status === "ok" ? "Started on " + label + ". Detail:\n" + launch.detail : launch.detail,
+      false
+    );
     const fresh = await api("/api/state");
     state.data = fresh;
     renderTasks();
     watchTaskRuns();
   } catch (error) {
     result.classList.add("error");
-    result.textContent = error.message;
+    setResult(result, error.message, false);
   } finally {
     button.disabled = false;
   }
@@ -6657,7 +6684,7 @@ function emptyPromptModel() {
 }
 
 function blankPromptItem(kind) {
-  return kind === "input" ? { name: "", description: "", defaultValue: "", required: false } : { name: "", description: "" };
+  return kind === "input" ? { name: "", description: "", defaultValue: "" } : { name: "", description: "" };
 }
 
 function promptSectionKey(title) {
@@ -6667,8 +6694,8 @@ function promptSectionKey(title) {
   if (name === "startup behavior" || name === "startup") return "startup";
   if (name === "input") return "input";
   if (name === "output") return "output";
-  // The launch prompt writes the app root, the setup file, and repository indexes. It asks for
-  // required inputs itself. These sections are not part of the prompt the user edits.
+  // The launch prompt writes the app root, the setup file, and repository indexes. It asks the
+  // user to confirm the inputs itself. These sections are not part of the prompt the user edits.
   if (name === "setup" || name === "boundaries" || name === "repository indexes" || name === "repository index" || name.startsWith("ask the user") || name === "workflow") return "drop";
   return "";
 }
@@ -6728,7 +6755,7 @@ function alsoGivenInputs(lead, source) {
       if (!/[.!?]$/.test(description)) description += ".";
       if (index === bits.length - 1 && tail) description += " " + tail;
       const defaultValue = name === "Status" && /status:\s*`?draft`?/i.test(source) ? "draft" : "";
-      items.push({ name, description, defaultValue, required: false });
+      items.push({ name, description, defaultValue });
     });
   }
   return { lead: kept.join("\n\n").trim(), items };
@@ -6742,7 +6769,7 @@ function parseInputBody(body, source) {
     if (!item) return;
     item.description = item.description.trim();
     item.defaultValue = item.defaultValue.trim();
-    if (item.name || item.description || item.defaultValue || item.required) items.push(item);
+    if (item.name || item.description || item.defaultValue) items.push(item);
     item = null;
   };
   for (const raw of body.split("\n")) {
@@ -6753,22 +6780,19 @@ function parseInputBody(body, source) {
     const required = /^Required:\s*/.test(line);
     if (named) {
       finish();
-      item = { name: named[1].trim(), description: "", defaultValue: "", required: false };
+      item = { name: named[1].trim(), description: "", defaultValue: "" };
       continue;
     }
     if (legacy) {
       finish();
-      items.push({ name: legacy[1].trim(), description: legacy[2].trim(), defaultValue: "", required: false });
+      items.push({ name: legacy[1].trim(), description: legacy[2].trim(), defaultValue: "" });
       continue;
     }
     if (item && given) {
       item.defaultValue = given[1].trim() === "(none)" ? "" : given[1].trim();
       continue;
     }
-    if (item && required) {
-      item.required = true;
-      continue;
-    }
+    if (item && required) continue; // An old `Required:` line. Inputs are no longer marked required.
     if (item) {
       item.description += (item.description ? "\n" : "") + line;
       continue;
@@ -6777,7 +6801,10 @@ function parseInputBody(body, source) {
   }
   finish();
   const extra = alsoGivenInputs(lead.join("\n").trim(), source);
-  return { lead: extra.lead, items: items.concat(extra.items) };
+  // Prose written before the first bullet is the agent's own text. Keep it as an
+  // unnamed item so saving the prompt does not drop it.
+  const prose = extra.lead ? [{ name: "", description: extra.lead, defaultValue: "" }] : [];
+  return { lead: "", items: prose.concat(items, extra.items) };
 }
 
 function parseOutputBody(body) {
@@ -6811,7 +6838,10 @@ function parseOutputBody(body) {
     if (line) lead.push(line);
   }
   finish();
-  return { lead: lead.join("\n").trim(), items };
+  // Prose before the first bullet is kept as an unnamed item, so saving does not drop it.
+  const text = lead.join("\n").trim();
+  if (text) items.unshift({ name: "", description: text });
+  return { lead: "", items };
 }
 
 function parseAgentPrompt(markdown) {
@@ -6825,9 +6855,12 @@ function parseAgentPrompt(markdown) {
   const lines = text.split("\n");
   const chunks = [];
   let current = null;
+  let fenced = false;
   for (const line of lines) {
-    const heading = /^##\s+(.+)$/.exec(line);
-    const title = /^#\s+Agent:\s*(.*)$/.exec(line);
+    // A heading inside a code fence is example text, for example a ticket template.
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const heading = fenced ? null : /^##\s+(.+)$/.exec(line);
+    const title = fenced ? null : /^#\s+Agent:\s*(.*)$/.exec(line);
     if (title && !current && !chunks.length) {
       model.title = title[1].trim();
       continue;
@@ -6872,7 +6905,7 @@ function parseAgentPrompt(markdown) {
 }
 
 function sectionFilled(model, key) {
-  if (key === "input") return !!model.inputs.some((item) => item.name.trim() || item.description.trim() || item.defaultValue.trim() || item.required);
+  if (key === "input") return !!model.inputs.some((item) => item.name.trim() || item.description.trim() || item.defaultValue.trim());
   if (key === "output") return !!model.outputs.some((item) => item.name.trim() || item.description.trim());
   return !!(model[key] || "").trim();
 }
@@ -6895,15 +6928,18 @@ function compileSequence(model) {
 }
 
 function compileInput(model) {
-  const items = model.inputs.filter((item) => item.name.trim() || item.description.trim() || item.defaultValue.trim() || item.required);
+  const items = model.inputs.filter((item) => item.name.trim() || item.description.trim() || item.defaultValue.trim());
   if (!items.length) return "";
   const lines = [];
   items.forEach((item) => {
+    if (!item.name.trim() && !item.defaultValue.trim()) {
+      lines.push(item.description.trim(), "");
+      return;
+    }
     const name = item.name.trim() || "Input";
     lines.push("- **" + name + "**");
     if (item.description.trim()) lines.push("  " + item.description.trim().replace(/\n/g, "\n  "));
-    if (item.required) lines.push("  Required:");
-    else if (item.defaultValue.trim()) lines.push("  Default: " + item.defaultValue.trim());
+    if (item.defaultValue.trim()) lines.push("  Default: " + item.defaultValue.trim());
     lines.push("");
   });
   return lines.join("\n").trim();
@@ -6914,8 +6950,12 @@ function compileOutput(model) {
   if (!items.length) return "";
   const lines = [];
   items.forEach((item) => {
-    const name = item.name.trim() || "Output";
     const description = item.description.trim();
+    if (!item.name.trim()) {
+      lines.push(description, "");
+      return;
+    }
+    const name = item.name.trim();
     lines.push(description ? "- **" + name + "**. " + description.replace(/\n/g, " ") : "- **" + name + "**");
   });
   return lines.join("\n").trim();
@@ -6988,17 +7028,6 @@ function promptTextarea(label, value, rows, part) {
   return promptControl(label, area);
 }
 
-function promptRequiredToggle(item) {
-  const label = el("label", "repo-readonly prompt-required");
-  label.title = "If the user leaves this out of a task, the agent asks for it.";
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.dataset.promptRequired = "true";
-  box.checked = !!item.required;
-  label.append(box, el("span", "", "Required"));
-  return label;
-}
-
 function promptItemControl(label, control) {
   const wrap = el("div", "field");
   const bar = el("div", "prompt-bar");
@@ -7031,7 +7060,6 @@ function promptItemRow(kind, item) {
   const row = el("div", "prompt-item");
   row.dataset.promptItem = kind;
   const bar = el("div", "prompt-bar");
-  if (kind === "input") bar.append(promptRequiredToggle(item));
   bar.append(promptPreviewToggle("item"));
   const remove = el("button", "text-button", "Remove");
   remove.type = "button";
@@ -7044,7 +7072,6 @@ function promptItemRow(kind, item) {
   if (kind === "input") {
     const fallback = promptItemLine("Default value", "default", item.defaultValue);
     fallback.dataset.promptDefault = "true";
-    fallback.hidden = !!item.required;
     body.append(fallback);
   }
   body.append(generateButton(kind === "input" ? "prompt_input" : "prompt_output"));
@@ -7086,7 +7113,7 @@ function paintPromptFields(model) {
   const addInput = el("button", "text-button", "Add input");
   addInput.type = "button";
   addInput.dataset.promptAdd = "input";
-  const input = promptSection("Input", "Each item is one thing the user can give. Required means the agent asks if they leave it out of a task. Otherwise the default is used.", addInput);
+  const input = promptSection("Input", "Each item is one thing the user can give. When the user gives none of them, the agent asks the user to confirm. The default value is used when an input is empty.", addInput);
   const inputRows = el("div", "prompt-items");
   inputRows.dataset.promptList = "input";
   (model.inputs.length ? model.inputs : [blankPromptItem("input")]).forEach((item) => inputRows.append(promptItemRow("input", item)));
@@ -7113,8 +7140,6 @@ function readPromptItems(kind) {
     const item = { name: value("name").trim(), description: value("description").trim() };
     if (kind === "input") {
       item.defaultValue = value("default").trim();
-      const required = row.querySelector("[data-prompt-required]");
-      item.required = !!(required && required.checked);
     }
     return item;
   });
@@ -7644,7 +7669,6 @@ function draftPromptItems(list, kind) {
     };
     if (kind === "input") {
       row.defaultValue = draftText(item.defaultValue);
-      row.required = item.required === true;
     }
     if (!row.name && !row.description) return null;
     return row;
@@ -8614,16 +8638,6 @@ document.querySelector("#agent-form").addEventListener("submit", (event) => {
 document.querySelector("#agent-prompt-fields").addEventListener("input", () => {
   syncAgentPromptMirror();
 });
-document.querySelector("#agent-prompt-fields").addEventListener("change", (event) => {
-  const box = event.target.closest("[data-prompt-required]");
-  if (!box) return;
-  const row = box.closest("[data-prompt-item]");
-  const field = row && row.querySelector("[data-prompt-default]");
-  if (field) field.hidden = box.checked;
-  const toggle = row && row.querySelector("[data-prompt-preview='item']");
-  if (toggle && toggle.getAttribute("aria-pressed") === "true") refreshPromptItemPreview(row);
-  syncAgentPromptMirror();
-});
 
 document.querySelector("#clone-form").addEventListener("submit", (event) => {
   if (event.submitter && event.submitter.value === "cancel") return;
@@ -8932,7 +8946,7 @@ function applySyncedTasks(tasks) {
 function followKey(agent, run) {
   const options = (run && run.askOptions) || [];
   const questions = (run && run.askQuestions) || [];
-  return agent.status + "\n" + ((run && run.askPrompt) || "") + "\n" + options.join("\n") + "\n" + JSON.stringify(questions);
+  return agent.status + "\n" + ((run && run.askPrompt) || "") + "\n" + options.join("\n") + "\n" + JSON.stringify(questions) + "\n" + taskRunResult(run) + "\n" + (taskRunExited(run) ? "exited" : "");
 }
 
 function paintTaskColumn(column) {
@@ -8992,13 +9006,22 @@ function taskAnswerText(agentId) {
   if (questions.length) {
     const lines = [];
     for (const item of questions) {
-      const chosen = item.querySelector('input[type="radio"]:checked');
+      if (item.dataset.taskFields === "true") {
+        const filled = Array.from(item.querySelectorAll("[data-task-field]"))
+          .map((field) => [field.dataset.taskField, field.querySelector("textarea").value.trim().replace(/\s*\n\s*/g, " ")])
+          .filter(([, value]) => value);
+        if (filled.length) lines.push(...filled.map(([name, value]) => name + ": " + value));
+        else lines.push(item.dataset.taskQuestion + ": none");
+        continue;
+      }
       const area = item.querySelector("textarea");
-      const value = chosen ? chosen.value.trim() : (area ? area.value.trim() : "");
+      const picked = Array.from(item.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked'));
+      let value = picked.length ? picked.map((box) => box.value.trim()).join("; ") : (area ? area.value.trim() : "");
+      if (!value && item.dataset.taskOptional === "true") value = "none";
       if (!value) return "";
       lines.push(item.dataset.taskQuestion + ": " + value);
     }
-    return lines.join("\n");
+    return ["Answers to your questions block:"].concat(lines).join("\n");
   }
   const radios = host.querySelectorAll('input[type="radio"]');
   if (radios.length) {
@@ -9860,25 +9883,71 @@ function taskQuestionItem(agentId, question, index) {
   const suggestion = (question.suggestion || "").trim();
   if (suggestion) item.append(el("p", "hint", "Suggested: " + suggestion));
   const options = question.options || [];
-  if (options.length) {
+  if (options.length && question.fields === true) {
+    item.dataset.taskFields = "true";
+    item.append(el("p", "hint", "Fill in the ones you want to give. Leave the rest empty."));
+    for (const option of options) {
+      const field = el("div", "field");
+      field.dataset.taskField = option;
+      field.append(el("span", "", option));
+      const area = el("textarea");
+      area.rows = 2;
+      area.setAttribute("aria-label", option);
+      field.append(area);
+      item.append(field);
+    }
+  } else if (options.length) {
+    const multi = question.multi === true;
+    const suggested = suggestion.split(";").map((part) => part.trim());
+    if (multi) item.append(el("p", "hint", "Choose any number, or none."));
     for (const option of options) {
       const label = el("label", "task-choice");
       const input = el("input");
-      input.type = "radio";
+      input.type = multi ? "checkbox" : "radio";
       input.name = "ask-" + agentId + "-" + index;
       input.value = option;
-      input.checked = suggestion === option;
+      input.checked = multi ? suggested.includes(option) : suggestion === option;
       label.append(input, document.createTextNode(" " + option));
       item.append(label);
     }
   } else {
     const area = el("textarea");
     area.rows = 2;
-    area.placeholder = "Your answer";
+    area.placeholder = question.optional ? "Your answer (optional)" : "Your answer";
     area.value = suggestion;
     item.append(area);
   }
+  if (question.multi || question.optional || question.fields) item.dataset.taskOptional = "true";
   return item;
+}
+
+/** The summary an agent wrote when it finished its work; empty while it has not finished. */
+function taskRunResult(run) {
+  return String((run && run.result) || "").trim();
+}
+
+function taskRunExited(run) {
+  return !!run && run.status === "exited";
+}
+
+/** A box in the follow-up area: a title, the content, and a footer with the button that settles it. */
+function taskFollowBox(kind, title) {
+  const box = el("section", "task-box " + kind);
+  box.append(el("h4", "task-box-title", title));
+  return box;
+}
+
+function taskFollowButton(label, dataName, agentId, primary) {
+  const button = el("button", primary ? "primary" : "", label);
+  button.type = "button";
+  button.dataset[dataName] = agentId;
+  return button;
+}
+
+function taskFollowFooter(...buttons) {
+  const footer = el("div", "task-box-actions");
+  footer.append(...buttons);
+  return footer;
 }
 
 function taskFollowup(agentId, run, locked) {
@@ -9886,16 +9955,14 @@ function taskFollowup(agentId, run, locked) {
   box.dataset.taskFollow = agentId;
   const questions = (run && run.askQuestions) || [];
   const options = (run && run.askOptions) || [];
+  const asking = questions.length > 0 || !!(run && run.askPrompt);
   if (questions.length) {
-    const ask = el("div", "task-ask");
+    const ask = taskFollowBox("task-ask", "Questions from the agent");
     questions.forEach((question, index) => ask.append(taskQuestionItem(agentId, question, index)));
-    const submit = el("button", "", "Submit");
-    submit.type = "button";
-    submit.dataset.taskAskSubmit = agentId;
-    ask.append(submit);
+    ask.append(taskFollowFooter(taskFollowButton("Submit answers", "taskAskSubmit", agentId, true)));
     box.append(ask);
   } else if (run && run.askPrompt) {
-    const ask = el("div", "task-ask");
+    const ask = taskFollowBox("task-ask", "Question from the agent");
     ask.append(el("p", "task-ask-prompt", run.askPrompt));
     if (options.length) {
       for (const option of options) {
@@ -9914,34 +9981,27 @@ function taskFollowup(agentId, run, locked) {
       area.placeholder = "Your answer";
       ask.append(area);
     }
-    const submit = el("button", "", "Submit");
-    submit.type = "button";
-    submit.dataset.taskAskSubmit = agentId;
-    ask.append(submit);
+    ask.append(taskFollowFooter(taskFollowButton("Submit answer", "taskAskSubmit", agentId, true)));
     box.append(ask);
   }
+  // Approve only appears once the agent reported a result, or its terminal ended.
+  if (!asking && (taskRunResult(run) || taskRunExited(run))) {
+    const done = taskFollowBox("task-done", "Result");
+    const summary = taskRunResult(run);
+    done.append(el("p", "task-done-text", summary || "The agent has finished."));
+    done.append(taskFollowFooter(taskFollowButton("Approve", "taskApprove", agentId, true)));
+    box.append(done);
+  }
   if (!locked) {
-    const comment = el("label", "field");
-    comment.append(el("span", "", "Comments"));
+    const comment = taskFollowBox("task-comment", "Comments");
     const area = el("textarea");
     area.dataset.taskComment = agentId;
     area.rows = 3;
     area.placeholder = "Ask this agent to continue";
     comment.append(area);
+    comment.append(taskFollowFooter(taskFollowButton("Send", "taskSend", agentId, false)));
     box.append(comment);
   }
-  const actions = el("div", "task-follow-actions");
-  if (!locked) {
-    const send = el("button", "", "Send");
-    send.type = "button";
-    send.dataset.taskSend = agentId;
-    actions.append(send);
-  }
-  const approve = el("button", "primary", "Approve");
-  approve.type = "button";
-  approve.dataset.taskApprove = agentId;
-  actions.append(approve);
-  box.append(actions);
   return box;
 }
 
@@ -10127,7 +10187,7 @@ function openTask(id) {
   error.textContent = "";
   const result = document.querySelector("#task-result");
   result.hidden = true;
-  result.textContent = "";
+  setResult(result, "", false);
   result.classList.remove("error");
   const label = orchestratorLabel();
   document.querySelector("#task-lead").textContent = started
@@ -10162,7 +10222,7 @@ async function openTaskPrompt(id) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         note: taskNote(),
-        repo: agent.repos[0],
+        repo: homeRepo(agent),
         agent: tool,
         model,
         taskId: state.taskId || "",
@@ -10195,8 +10255,36 @@ async function saveTask() {
   }
 }
 
+function confirmTaskDelete(task) {
+  const dialog = document.querySelector("#task-delete-dialog");
+  const name = (task && task.name) || "this task";
+  document.querySelector("#task-delete-title").textContent = "Delete " + name;
+  document.querySelector("#task-delete-text").textContent =
+    "This removes the task and its agent runs. Child tasks stay on the board.";
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      dialog.removeEventListener("close", onClose);
+      resolve(value);
+    };
+    const onClose = () => finish(false);
+    dialog.addEventListener("close", onClose);
+    document.querySelector("#task-delete-confirm").onclick = () => {
+      dialog.removeEventListener("close", onClose);
+      dialog.close();
+      finish(true);
+    };
+    dialog.showModal();
+  });
+}
+
 async function deleteTask() {
   if (!state.taskId) return;
+  const task = taskById(state.taskId);
+  const confirmed = await confirmTaskDelete(task);
+  if (!confirmed) return;
   const button = document.querySelector("#task-delete");
   button.disabled = true;
   try {
@@ -10317,7 +10405,7 @@ async function startTask(notes) {
   go.textContent = "Starting…";
   result.hidden = false;
   result.classList.remove("error");
-  result.textContent = "Saving…";
+  setResult(result, "Saving…", true);
   let task;
   try {
     task = await saveTaskForm();
@@ -10334,7 +10422,7 @@ async function startTask(notes) {
     go.textContent = "Start on " + label;
     return;
   }
-  result.textContent = "Naming the branch…";
+  setResult(result, "Naming the branch…", true);
   let named;
   try {
     named = await api("/api/tasks/" + task.id + "/branch", { method: "POST" });
@@ -10355,7 +10443,7 @@ async function startTask(notes) {
     const agent = agentById(id);
     const tool = document.querySelector(`[data-task-tool="${CSS.escape(id)}"]`).value;
     const model = document.querySelector(`[data-task-model="${CSS.escape(id)}"]`).value;
-    result.textContent = "Starting " + id + " on " + label + "…";
+    setResult(result, "Starting " + id + " on " + label + "…", true);
     try {
       const data = await api("/api/agents/" + encodeURIComponent(id) + "/launch", {
         method: "POST",
@@ -10363,7 +10451,7 @@ async function startTask(notes) {
         body: JSON.stringify({
           note: (prompts && prompts.get(id)) || note,
           noteFinal: !!(prompts && prompts.get(id)),
-          repo: agent.repos[0],
+          repo: homeRepo(agent),
           agent: tool,
           model,
           slug: named.slug,
@@ -10393,7 +10481,7 @@ async function startTask(notes) {
     lines.push(err.message);
   }
   result.classList.toggle("error", failed > 0);
-  result.textContent = lines.join("\n");
+  setResult(result, lines.join("\n"), false);
   if (failed === 0) {
     document.querySelector("#task-dialog").close();
     banner("Started " + started.length + (started.length === 1 ? " agent" : " agents") + " on " + label + " for " + name + ".");
@@ -10405,7 +10493,7 @@ async function startTask(notes) {
     const shown = document.querySelector("#task-result");
     shown.hidden = false;
     shown.classList.add("error");
-    shown.textContent = lines.join("\n");
+    setResult(shown, lines.join("\n"), false);
     return;
   }
   go.disabled = false;

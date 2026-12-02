@@ -270,3 +270,39 @@ fn an_empty_reply_is_refused() {
     let (status, text) = call(&app, "POST", &path, Some(r#"{"text":"  "}"#));
     assert_eq!((status, text.trim()), (400, r#"{"error":"Enter a reply."}"#));
 }
+
+/// The launch prompt asks for a questions block. What the terminal shows right after the launch
+/// is that prompt, and it must not look like a question. A block the agent writes after it must
+/// reach the user as questions, and the answer line must match the format the prompt describes.
+#[test]
+fn the_launch_prompt_and_the_agent_block_work_with_the_transcript_parser() {
+    use kiki_console as console;
+    let agent = kiki_agentdef::Agent {
+        id: "requirement_document".into(),
+        title: "Document Writer".into(),
+        ..Default::default()
+    };
+    let snap = console::Snapshot {
+        root: "/app".into(),
+        ..Default::default()
+    };
+    let body = "## Input\n\n- **Ticket**\n  The Jira key.\n\n## Output\n\n- **Report**\n";
+    let launch = console::prompt(&agent, body, &snap, "", &[]);
+    assert!(launch.contains("Input check."), "{launch}");
+
+    let (_, ask) = orca::transcript(&launch);
+    assert!(
+        ask.questions.is_empty(),
+        "the launch prompt looked like a question: {ask:?}"
+    );
+
+    let reply = format!(
+        "{launch}\n\nYou gave no input.\n===== QUESTIONS =====\nQ: Inputs\nWhich inputs do you give?\nA: fields\n- Ticket\n- Scope\n===== END QUESTIONS =====\n"
+    );
+    let (_, ask) = orca::transcript(&reply);
+    assert_eq!(ask.questions.len(), 1, "{ask:?}");
+    let question = &ask.questions[0];
+    assert_eq!(question.prompt, "Inputs");
+    assert!(question.fields);
+    assert_eq!(question.options, vec!["Ticket", "Scope"]);
+}

@@ -12,9 +12,10 @@ use crate::{tools_from, Server};
 const NO_SETUP: &str = "Guardrail: KIKI could not read the agent setup, so this action is blocked.";
 
 impl Server {
-    /// The answer to one hook: `agent` is the agent the AI tool says it is (empty when it does not say),
-    /// `cwd` the folder it works in, `event` the hook name and `input` the hook payload.
-    pub(crate) fn check_guard(&self, agent: &str, cwd: &str, event: &str, input: &[u8]) -> kg::Decision {
+    /// The answer to one hook: `agent` is the agent the AI tool says it is (empty when it does not say), `task`
+    /// the task it works for (empty outside a task), `cwd` the folder it works in, `event` the hook name and
+    /// `input` the hook payload.
+    pub(crate) fn check_guard(&self, agent: &str, task: &str, cwd: &str, event: &str, input: &[u8]) -> kg::Decision {
         let Ok(mut query) = self.guard_query() else {
             return kg::Decision {
                 allow: false,
@@ -22,6 +23,7 @@ impl Server {
             };
         };
         query.agent = agent.to_string();
+        query.task = task.to_string();
         query.cwd = cwd.to_string();
         let resolved = kg::resolve(&query);
         match resolved.status {
@@ -53,7 +55,18 @@ impl Server {
     fn guard_query(&self) -> Result<kg::Query> {
         let snap = self.load()?;
         let files = agentfile::list(&self.agent_dir()?)?;
-        let bindings = self.guard.lock().unwrap_or_else(|e| e.into_inner()).bindings.clone();
+        let bindings = self
+            .store
+            .guard_bindings()?
+            .into_iter()
+            .map(|b| kg::Binding {
+                task_id: b.task_id,
+                agent_id: b.agent_id,
+                worktree: b.worktree,
+                read_only: b.read_only,
+                services: b.services,
+            })
+            .collect();
         let cfg = self.load_tools()?;
         let enabled: HashSet<String> = tools_from(&cfg).into_iter().map(|item| item.id).collect();
         let policies = files

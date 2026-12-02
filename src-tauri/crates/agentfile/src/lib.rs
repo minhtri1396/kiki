@@ -3,7 +3,7 @@
 //! * `model`: the file types and typed errors.
 //! * `parse` / `serialize`: front matter to and from [`File`], on the shared `kiki-yaml` reader and emitter.
 //! * `normalize`: validation before a save.
-//! * `folder`: list, find, create, save, delete and resolve; `catalog`: the embedded starter agents; `disk`: file system helpers.
+//! * `folder`: list, find, create, save, delete and resolve; `catalog`: moving a flat file into its category folder; `disk`: file system helpers.
 
 mod catalog;
 mod disk;
@@ -13,7 +13,7 @@ mod normalize;
 mod parse;
 mod serialize;
 
-pub use catalog::{ensure, install_missing};
+pub use catalog::ensure;
 pub use folder::{create, delete, find, forget_repos, list, replace_repos, resolve, save, Replacements};
 pub use model::{
     check_handoffs, is_exists, is_not_found, Collaborator, ErrExists, ErrNotFound, File, Handoff, Repository, Use,

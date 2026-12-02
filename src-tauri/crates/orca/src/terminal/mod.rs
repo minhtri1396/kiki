@@ -96,20 +96,11 @@ impl Terminals {
         sent_ok(&out)
     }
 
+    /// Presses Enter alone. `--wait-submit` and `--retry-request` need `--text`, so they are left out.
     fn press_enter(&self, ctx: &Ctx, handle: &str) -> Result<()> {
-        let out = self.cli.command_output(
-            ctx,
-            &[
-                "terminal",
-                "send",
-                "--terminal",
-                handle,
-                "--enter",
-                "--wait-submit",
-                "8",
-                "--json",
-            ],
-        )?;
+        let out = self
+            .cli
+            .command_output(ctx, &["terminal", "send", "--terminal", handle, "--enter", "--json"])?;
         sent_ok(&out)
     }
 }

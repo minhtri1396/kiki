@@ -2,18 +2,14 @@
 
 mod feature_implementation;
 
-use anyhow::Result;
-use kiki_agentfile as agentfile;
+use anyhow::{anyhow, Result};
 use kiki_util::path::join;
 
 /// Writes preset agent markdown files that are not already on disk.
 pub fn install_agents(template_id: &str, dir: &str) -> Result<()> {
     match template_id {
         "feature-implementation" => feature_implementation::install(dir),
-        _ => {
-            agentfile::ensure(dir, "cursor")?;
-            agentfile::install_missing(dir, "cursor")
-        }
+        _ => Err(anyhow!("unknown template {template_id}")),
     }
 }
 

@@ -72,10 +72,10 @@ fn root_str(app: &TestApp) -> &str {
     app.root.to_str().unwrap()
 }
 
-/// Writes the embedded agent catalog. A running app leaves this to a template.
+/// Writes the Feature Implementation agents. A running app does this when that template is applied.
 fn catalog_agents(app: &TestApp) {
     let dir = ensure_agent_files(root_str(app)).unwrap();
-    kiki_agentfile::install_missing(&dir, "cursor").unwrap();
+    crate::templates::presets::install_agents("feature-implementation", &dir).unwrap();
 }
 
 /// Sends the request and fails unless the status is 200.

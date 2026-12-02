@@ -3,6 +3,7 @@
 use anyhow::Result;
 use rusqlite::Connection;
 
+use crate::bindings::BindingRepo;
 use crate::groups::GroupRepo;
 use crate::launches::LaunchRepo;
 use crate::runs::RunRepo;
@@ -17,5 +18,6 @@ pub(crate) fn init(db: &Connection, setup_path: &str) -> Result<()> {
     GroupRepo::init(db)?;
     GroupRepo::new(db).migrate_task_groups()?;
     RunRepo::init(db)?;
+    BindingRepo::init(db)?;
     tasks::schema::migrate_ids(db)
 }

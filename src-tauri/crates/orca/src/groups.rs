@@ -1,4 +1,4 @@
-//! Orca sidebar folders ("project groups"): putting a project in a folder, and deleting a folder.
+//! Orca sidebar folders ("project groups"): putting a project in a folder.
 
 use crate::backend::Backend;
 use crate::projects::Projects;
@@ -133,30 +133,5 @@ impl Groups {
             return Err(anyhow!("group Orca projects in {name}: Orca did not return a folder"));
         }
         Ok(id)
-    }
-
-    /// Deletes every folder named `name`; a folder that is already gone is fine.
-    pub(crate) fn delete(&self, ctx: &Ctx, name: &str) -> Result<()> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Ok(());
-        }
-        let raw = self.backend.runtime(ctx, "projectGroup.list", None)?;
-        let listed: Listed = parse(raw.to_string().as_bytes())
-            .map_err(|_| anyhow!("read Orca project groups: Orca returned an unreadable response"))?;
-        for group in listed
-            .groups
-            .iter()
-            .filter(|g| g.name == name && !g.id.trim().is_empty())
-        {
-            let params = json!({ "groupId": group.id });
-            if let Err(err) = self.backend.runtime(ctx, "projectGroup.delete", Some(&params)) {
-                if crate::wire::orca_gone_text(&err.to_string()) {
-                    continue;
-                }
-                return Err(anyhow!("remove Orca folder {name}: {err:#}"));
-            }
-        }
-        Ok(())
     }
 }

@@ -52,11 +52,15 @@ impl Server {
             .map_err(|err| task_error(&err))
     }
 
-    /// Marks the work of a waiting agent as accepted.
+    /// Marks the work of a waiting agent as accepted. The agent is done, so its worktrees are no longer open to it.
     pub(crate) fn approve_task_agent(&self, task_id: &str, agent_id: &str) -> ApiResult<store::Task> {
-        self.store
+        let task = self
+            .store
             .approve_agent(task_id, agent_id)
-            .map_err(|err| task_error(&err))
+            .map_err(|err| task_error(&err))?;
+        // The approval stands even when the old bindings cannot be removed; they only matter while the app runs.
+        let _ = self.guard_binder().unbind(task_id, Some(agent_id));
+        Ok(task)
     }
 }
 

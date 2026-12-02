@@ -40,7 +40,12 @@ fn agent_mcp_and_tool_notes_reach_the_prompt() {
         "/api/agents/requirement_document",
         Some(&json_bytes(&agent)),
     );
-    let legacy_preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let legacy_preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     for want in [
         "- Atlassian - Jira",
         "- Atlassian - Confluence",
@@ -69,7 +74,12 @@ fn agent_mcp_and_tool_notes_reach_the_prompt() {
         "saved agent = {saved}"
     );
 
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     for want in [
         "MCP servers for this agent:",
         "- Atlassian - Jira",
@@ -87,7 +97,12 @@ fn agent_mcp_and_tool_notes_reach_the_prompt() {
     );
 
     app.store.save_atlassian(&mcp::Atlassian::default()).unwrap();
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     assert!(
         !preview.contains("MCP servers for this agent:") && !preview.contains("Read the Jira ticket."),
         "an MCP that Settings has not set up was included:\n{preview}"
@@ -126,7 +141,12 @@ fn agent_handoffs_reach_the_prompt() {
             && saved.contains(r#""send":"Update the design.","when":"The user changes the scope.""#),
         "saved handoffs are missing from the agent"
     );
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     for want in [
         "### requirement_designer",
         "#### Message 1 to requirement_designer",
@@ -173,7 +193,12 @@ fn repository_guide_files_reach_the_prompt() {
         !raw.contains("\"guide\""),
         "the agent still carries a guide file: {raw}"
     );
-    let preview = serve(&app, "POST", "/api/agents/requirement_document/preview", Some(b"{}"));
+    let preview = serve(
+        &app,
+        "POST",
+        "/api/agents/requirement_document/preview",
+        Some(br#"{"repo":"document"}"#),
+    );
     assert!(
         preview.contains("RULES.md")
             && preview.contains("NOTES.md")

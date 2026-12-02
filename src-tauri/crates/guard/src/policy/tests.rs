@@ -459,3 +459,46 @@ fn write_project(root: &str, rel: &str, name: &str) {
     fs::create_dir_all(&dir).unwrap();
     fs::write(join(&dir, "project.json"), format!(r#"{{"name":"{name}"}}"#)).unwrap();
 }
+
+#[test]
+fn a_task_worktree_is_open_only_to_the_agent_of_that_task() {
+    let repo = tmp();
+    let one = tmp();
+    let two = tmp();
+    let (repo, one, two) = (p(&repo), p(&one), p(&two));
+    let query = |task: &str, agent: &str, cwd: &str| Query {
+        cwd: cwd.to_string(),
+        agent: agent.to_string(),
+        task: task.to_string(),
+        policies: vec![Policy {
+            agent_id: "runner".into(),
+            roots: vec![repo.clone()],
+            ..Default::default()
+        }],
+        bindings: vec![
+            Binding {
+                task_id: "t1".into(),
+                agent_id: "runner".into(),
+                worktree: one.clone(),
+                ..Default::default()
+            },
+            Binding {
+                task_id: "t2".into(),
+                agent_id: "runner".into(),
+                worktree: two.clone(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    assert!(resolve(query("t1", "runner", &one)).status == Status::Use);
+    assert!(resolve(query("t2", "runner", &two)).status == Status::Use);
+    let crossed = resolve(query("t1", "runner", &two));
+    assert!(
+        crossed.status == Status::Deny && crossed.message.contains("not allowed to use this folder"),
+        "the same agent of another task got in: {crossed:?}"
+    );
+    // With no agent named, the worktree still picks the agent, but only one that works for the same task.
+    assert!(resolve(query("t2", "", &two)).status == Status::Use);
+    assert!(resolve(query("t1", "", &two)).status != Status::Use);
+}

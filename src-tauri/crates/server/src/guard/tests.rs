@@ -48,9 +48,15 @@ struct Answer {
 }
 
 fn ask_guard(app: &Server, cwd: &str, agent: &str, event: &str, input: &str) -> Answer {
+    ask_guard_for(app, cwd, agent, "", event, input)
+}
+
+/// Asks as the hook of `agent` working for `task` does.
+fn ask_guard_for(app: &Server, cwd: &str, agent: &str, task: &str, event: &str, input: &str) -> Answer {
     let body = json!({
         "cwd": cwd,
         "agent": agent,
+        "task": task,
         "event": event,
         "input": serde_json::from_str::<Value>(input).unwrap(),
     });
@@ -78,7 +84,7 @@ fn use_repo_folder(app: &Server, kind: &str) -> String {
 fn agent_files(app: &Server) -> (String, Vec<agentfile::File>) {
     app.store.ensure_layout(&app.root).unwrap();
     let dir = ensure_agent_files(&app.root).unwrap();
-    agentfile::install_missing(&dir, "cursor").unwrap();
+    crate::templates::presets::install_agents("feature-implementation", &dir).unwrap();
     let files = agentfile::list(&dir).unwrap();
     (dir, files)
 }
@@ -186,7 +192,7 @@ fn guardrail_blocks_what_the_agent_did_not_select() {
         "ambiguous = {}",
         ambiguous.message
     );
-    app.guard_binder().bind(&reader.id, &doc, false, &[]);
+    app.guard_binder().bind("", &reader.id, &doc, false, &[]).unwrap();
     let started = ask_guard(&app, &doc, "", "beforeMCPExecution", jira);
     assert!(started.allow, "started = {}", started.message);
     let named = ask_guard(
@@ -346,25 +352,42 @@ fn use_ids_skips_blank_ids() {
 }
 
 #[test]
-fn the_binder_keeps_the_newest_bindings_and_ignores_bad_paths() {
+fn the_binder_ignores_bad_paths_and_keeps_every_task_binding() {
     let (app, _tmp) = new_guard_test_server();
     let binder = app.guard_binder();
-    binder.bind("", "/work/a", false, &[]);
-    binder.bind("agent", "relative/path", false, &[]);
-    binder.bind("agent", "  ", false, &[]);
-    assert!(app.guard.lock().unwrap().bindings.is_empty(), "nothing valid was bound");
-
-    for n in 0..45 {
-        binder.bind("agent", &format!("/work/./tree{n}/"), n % 2 == 0, &["api".to_string()]);
-    }
-    let state = app.guard.lock().unwrap();
-    assert_eq!(state.bindings.len(), 40);
-    let first = &state.bindings[0];
-    assert_eq!(
-        (first.worktree.as_str(), first.read_only, first.services.clone()),
-        ("/work/tree5", false, vec!["api".to_string()])
+    binder.bind("", "", "/work/a", false, &[]).unwrap();
+    binder.bind("", "agent", "relative/path", false, &[]).unwrap();
+    binder.bind("", "agent", "  ", false, &[]).unwrap();
+    assert!(
+        app.store.guard_bindings().unwrap().is_empty(),
+        "nothing valid was bound"
     );
-    assert_eq!(state.bindings[39].worktree, "/work/tree44");
+
+    // Many tasks at once: none of them pushes another one out.
+    for n in 0..60 {
+        binder
+            .bind(
+                &format!("task{n}"),
+                "agent",
+                &format!("/work/./tree{n}/"),
+                n % 2 == 0,
+                &["api".to_string()],
+            )
+            .unwrap();
+    }
+    let all = app.store.guard_bindings().unwrap();
+    assert_eq!(all.len(), 60);
+    let first = &all[0];
+    assert_eq!(
+        (
+            first.task_id.as_str(),
+            first.worktree.as_str(),
+            first.read_only,
+            first.services.clone()
+        ),
+        ("task0", "/work/tree0", true, vec!["api".to_string()])
+    );
+    assert_eq!(all[59].worktree, "/work/tree59");
 }
 
 #[test]
@@ -379,7 +402,9 @@ fn the_binder_publishes_worktrees_once_the_app_has_an_address() {
         state.url = "http://127.0.0.1:7777".to_string();
     }
     app.store.ensure_layout(&app.root).unwrap();
-    app.guard_binder().bind("agent", "/work/tree", false, &[]);
+    app.guard_binder()
+        .bind("t1", "agent", "/work/tree", false, &[])
+        .unwrap();
     let published = kiki_guard::load(&home).unwrap();
     assert_eq!(published.len(), 1, "published = {published:?}");
     assert_eq!(published[0].url, "http://127.0.0.1:7777");
@@ -388,4 +413,66 @@ fn the_binder_publishes_worktrees_once_the_app_has_an_address() {
         "paths = {:?}",
         published[0].paths
     );
+    // The folder is not published once its task is gone.
+    app.guard_binder().unbind("t1", None).unwrap();
+    let published = kiki_guard::load(&home).unwrap();
+    assert!(
+        !published[0].paths.contains(&"/work/tree".to_string()),
+        "paths = {:?}",
+        published[0].paths
+    );
+}
+
+#[test]
+fn a_task_worktree_outside_the_repositories_is_guarded_for_its_own_task_only() {
+    let (app, tmp) = new_guard_test_server();
+    let (dir, files) = agent_files(&app);
+    for mut file in files {
+        file.enabled = file.id == "requirement_document";
+        if file.enabled {
+            file.repos = vec![agentfile::Repository {
+                kind: "document".into(),
+                ..Default::default()
+            }];
+            file.mcps = Vec::new();
+            file.tools = Vec::new();
+            file.works_with = Vec::new();
+        }
+        agentfile::save(&dir, &file.id, &file).unwrap();
+    }
+    use_repo_folder(&app, "document");
+    let (one, two) = (tmp.path().join("wt-one"), tmp.path().join("wt-two"));
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(&two).unwrap();
+    let (one, two) = (one.to_string_lossy().into_owned(), two.to_string_lossy().into_owned());
+    let binder = app.guard_binder();
+    binder.bind("t1", "requirement_document", &one, false, &[]).unwrap();
+    binder.bind("t2", "requirement_document", &two, false, &[]).unwrap();
+
+    let jira = r#"{"server":"mcp-atlassian-kiki","tool_name":"jira_search"}"#;
+    let ask =
+        |cwd: &str, task: &str| ask_guard_for(&app, cwd, "requirement_document", task, "beforeMCPExecution", jira);
+    // Inside its own task's worktree the agent's setup applies: it did not select Jira.
+    let own = ask(&one, "t1");
+    assert!(
+        !own.allow && own.message.contains("mcp-atlassian-kiki"),
+        "own worktree = {}",
+        own.message
+    );
+    // The worktree of another task is not open to it.
+    let other = ask(&one, "t2");
+    assert!(
+        !other.allow && other.message.contains("not allowed to use this folder"),
+        "another task's worktree = {}",
+        other.message
+    );
+    // Approving the agent closes its worktrees.
+    binder.unbind("t1", Some("requirement_document")).unwrap();
+    let gone = ask(&one, "t1");
+    assert!(
+        !gone.allow && gone.message.contains("not allowed to use this folder"),
+        "after unbind = {}",
+        gone.message
+    );
+    assert!(ask(&two, "t2").message.contains("mcp-atlassian-kiki"));
 }

@@ -1,8 +1,8 @@
 //! The prompt sent to an agent when it starts.
 //!
 //! Pattern: Builder. `PromptBuilder` appends one section at a time (identity, repositories, indexes,
-//! collaborators, MCP servers, tools, waiting notice, agent document, user message, required input,
-//! questions).
+//! collaborators, MCP servers, tools, waiting notice, agent document, user message, input check,
+//! questions, result).
 //! Each section is one small function in its own module, so a change to one section touches one file.
 
 macro_rules! w {
@@ -14,11 +14,12 @@ macro_rules! w {
 
 mod identity;
 mod indexes;
+mod inputs;
 mod peers;
 mod places;
 mod questions;
 mod repos;
-mod required;
+mod result;
 mod uses;
 mod waiting;
 
@@ -137,15 +138,25 @@ impl<'a> PromptBuilder<'a> {
         self
     }
 
-    /// Tells the agent to ask for each required input the user left out of the task.
-    pub fn required_input(mut self, body: &str) -> Self {
-        required::write(&mut self.text, body);
+    /// Tells the agent to confirm the inputs with the user when the user gave none of them.
+    /// A supporting agent that waits for a request gets no check, because its inputs come from
+    /// the request.
+    pub fn input_check(mut self, body: &str, requesters: &[Requester]) -> Self {
+        if !waiting::waits(&self.agent.id, requesters) {
+            inputs::write(&mut self.text, body);
+        }
         self
     }
 
     /// Tells the agent how to send questions the app can show to the user.
     pub fn questions(mut self) -> Self {
         questions::write(&mut self.text);
+        self
+    }
+
+    /// Tells the agent how to report that its work is finished, so the app can offer Approve.
+    pub fn result(mut self) -> Self {
+        result::write(&mut self.text);
         self
     }
 
@@ -192,7 +203,8 @@ pub fn prompt_waiting(
         .startup_notice(requesters, note)
         .agent_document(body)
         .user_message(note)
-        .required_input(body)
+        .input_check(body, requesters)
         .questions()
+        .result()
         .build()
 }

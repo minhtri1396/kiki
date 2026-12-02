@@ -525,7 +525,7 @@ fn builder_startup_notice_covers_every_case() {
 }
 
 #[test]
-fn prompt_asks_for_required_input_the_user_left_out() {
+fn prompt_asks_the_user_to_confirm_inputs_when_none_are_given() {
     let agent = agentdef::Agent {
         id: "requirement_document".into(),
         title: "Document Writer".into(),
@@ -542,32 +542,56 @@ fn prompt_asks_for_required_input_the_user_left_out() {
 
 - **Ticket**
   The Jira key.
-  Required:
-
-- **Scope**
-  What the task covers.
-  Required:
 
 - **Status**
   Starting status.
   Default: draft
 ";
-    let text = prompt(&agent, body, &snap, "Add a cart.", &[]);
+    let text = prompt(&agent, body, &snap, "", &[]);
     must_contain(
         &text,
         &[
-            "Required input. These inputs are required: Ticket, Scope.",
-            "ask the user for it before you continue. Do not guess.",
+            "Input check. The Input section of the agent document lists what the user can give you:",
+            "- Ticket: The Jira key.",
+            "- Status: Starting status. (default: draft)",
+            "If the user message gives none of the inputs the user can give",
+            "Send one questions block with one question named Inputs.",
+            "Write it as A: fields, with one option for each input the user can give.",
+            "Do not send a second questions block to ask for the values.",
+            "When the user answers \"Inputs: none\", continue without inputs",
+            "A: optional",
+            "A: multi",
+            "A: fields",
+            "When the user message gives at least one input, skip this check.",
         ],
     );
     assert!(
-        !text.contains("Status."),
-        "optional input was treated as required:\n{text}"
+        text.find("Input check.").unwrap() > text.find("===== END AGENT DOCUMENT =====").unwrap(),
+        "the input check must come after the agent document:\n{text}"
+    );
+    assert!(
+        text.find("Input check.").unwrap() < text.find("Questions for the user.").unwrap(),
+        "the input check must come before the questions rules:\n{text}"
+    );
+    let waiting = prompt_waiting(
+        &agent,
+        body,
+        &snap,
+        "",
+        &[],
+        &[Requester {
+            id: "designer".into(),
+            title: String::new(),
+        }],
+    );
+    assert!(
+        !waiting.contains("Input check."),
+        "a waiting agent got the input check:\n{waiting}"
     );
     let plain = prompt(&agent, "Body\n", &snap, "Add a cart.", &[]);
     assert!(
-        !plain.contains("Required input."),
-        "plain prompt added a required section:\n{plain}"
+        !plain.contains("Input check."),
+        "a prompt without inputs got the input check:\n{plain}"
     );
     must_contain(
         &plain,
