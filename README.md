@@ -88,7 +88,7 @@ Open Settings with the gear next to the title. Press **Save** to keep Workspace,
 
 Open the **Templates** tab. A template creates the agents, repositories, indexes, MCP servers, and tools it lists. You choose each repository folder. An MCP token is asked for only when this computer does not have one saved yet. A template that is already in use shows **In use**, and **Use template** stays disabled.
 
-**Feature Implementation** is the template KIKI ships. It creates the requirement, backend, website, and mobile agents. It points Backend, Website, and Mobile at CodeGraph and Document at Obsidian. It turns on Atlassian for Jira and Confluence, and turns on GitHub CLI for the developers and reviewers. Website starts divided into the `admin` and `user` services. Each repository gets `AGENTS.md` as a guide file.
+**Feature Implementation** is the template KIKI ships. It creates the requirement, backend, website, and mobile agents. It points Backend, Website, and Mobile at CodeGraph and Document at Obsidian. It turns on Atlassian for Jira and Confluence, and turns on GitHub CLI for the developers and reviewers. It does not name services. Opening **Repositories**, or pressing **Check services**, reads the Nx projects in each folder. Each repository gets `AGENTS.md` as a guide file.
 
 ![Templates](assets/screenshots/templates.png)
 
@@ -184,7 +184,7 @@ Set **Usage** to **Advanced**, then open **Repositories**. Each repository has a
 
 - **Browse** points a repository at another folder.
 - **Clone repository from git** shows when the folder is empty. Fill **Folder on git** to check out only that folder (plus files at the repository root). Commit, push, and pull then use that checkout.
-- A repository can be one project or an Nx monorepo. Turn on **This repository is divided into services** when it is split into Nx projects. KIKI finds those projects from each `project.json` `name`. The ones you select are what agents for that repository may use. Agents confirm a project with `npx nx show projects`.
+- Opening **Repositories** reads the Nx projects in each folder from each `project.json` `name`. **Check services** reads that folder again. The projects you select are what agents for that repository may use. A folder with no projects has no service list. Agents confirm a project with `npx nx show projects`.
 - **Guide files** are markdown file names for that repository, such as `AGENTS.md`. Add one field per file. When services are selected, each service can use those files or its own list. The launch prompt tells the agent which files to read.
 - **Save** writes the folder paths, the selected projects, and the guide files. Add, rename, and delete apply on their own.
 
@@ -200,7 +200,7 @@ The four ids the Feature Implementation template creates:
 | Id | Used by the included roles |
 | --- | --- |
 | backend | Backend developer and reviewer. The planner reads it. |
-| website | Website developer and reviewer. The planner reads it. The template divides it into `admin` and `user`. |
+| website | Website developer and reviewer. The planner reads it. **Check services** reads the Nx projects in the folder. |
 | mobile | Mobile developer and reviewer. The planner reads it. |
 | document | Document writer, UI designer, and planner. The writer is the one who creates files here. The code repositories are read-only for the writer. |
 

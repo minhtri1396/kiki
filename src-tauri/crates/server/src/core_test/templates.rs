@@ -129,7 +129,10 @@ fn applying_feature_implementation_sets_agents_repos_mcp_and_tools() {
         .iter()
         .find(|repo| repo["kind"] == "website")
         .unwrap();
-    assert_eq!(website["services"].as_array().unwrap().len(), 2);
+    assert!(
+        website["services"].as_array().unwrap().is_empty(),
+        "the template does not invent services"
+    );
     assert_eq!(website["guides"].as_array().unwrap()[0], "AGENTS.md");
     assert_eq!(state["atlassian"]["enabled"], true);
     assert_eq!(state["atlassian"]["apiTokenSet"], true);

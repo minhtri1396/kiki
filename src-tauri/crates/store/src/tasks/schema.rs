@@ -36,6 +36,14 @@ pub(crate) fn init(db: &Connection) -> Result<()> {
 			PRIMARY KEY (task_id, agent_id)
 		)",
     )?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS task_worktrees (
+			task_id TEXT NOT NULL,
+			repo TEXT NOT NULL,
+			orca_id TEXT NOT NULL,
+			PRIMARY KEY (task_id, repo)
+		)",
+    )?;
     ensure_task_columns(db)
 }
 
@@ -115,6 +123,7 @@ pub(crate) fn migrate_ids(db: &Connection) -> Result<()> {
 			started_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL,
 			result TEXT NOT NULL DEFAULT '',
+			sections TEXT NOT NULL DEFAULT '[]',
 			PRIMARY KEY (task_id, agent_id)
 		)",
         "INSERT INTO task_runs_text (task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at, result)

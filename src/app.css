@@ -810,7 +810,9 @@ button.team-share-card {
 
 .service-guide > .check-line { margin-top: 0; }
 
-.services > .check-line { margin-top: 0; }
+.services > button { width: auto; margin-top: 0.55rem; }
+
+.services > .hint { margin-top: 0.45rem; }
 
 .repo-services-body { margin-top: 0.35rem; }
 
@@ -3299,10 +3301,8 @@ button.task-card {
   text-align: left;
   font: inherit;
   color: inherit;
-  cursor: grab;
+  cursor: pointer;
 }
-
-button.task-card:active { cursor: grabbing; }
 
 .task-card-title {
   display: flex;
@@ -3312,6 +3312,34 @@ button.task-card:active { cursor: grabbing; }
 }
 
 .task-card-title h3 { margin: 0; min-width: 0; }
+
+.task-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+
+.task-card-top .task-id { margin: 0; min-width: 0; }
+
+.task-card-top .task-attention {
+  flex: none;
+  margin: 0;
+}
+
+.task-card-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.55rem;
+}
+
+.task-card .task-ticket {
+  flex: none;
+  cursor: pointer;
+}
+
+.task-card .task-ticket:hover { text-decoration: underline; }
 
 #task-id,
 .task-id {
@@ -3330,28 +3358,7 @@ button.task-card:active { cursor: grabbing; }
   white-space: pre-wrap;
 }
 
-.task-category { margin-top: 0.55rem; }
-
-.task-category h4 {
-  margin: 0 0 0.2rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.task-agent {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-  margin: 0.18rem 0;
-  font-size: 0.84rem;
-}
-
-.task-agent-name { min-width: 0; }
-
-/* The orange dot on a card: this agent is waiting for the user. */
+/* The orange dot: an agent is waiting for an answer, or has a result this tab has not been opened on. */
 .task-attention {
   display: inline-block;
   width: 0.55rem;
@@ -3449,33 +3456,11 @@ button.task-card:active { cursor: grabbing; }
   font-weight: 560;
 }
 
-.task-tabs .task-tab[aria-selected="true"]::before {
-  content: "";
-  width: 0.35rem;
-  height: 0.35rem;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
-}
+.task-tabs .task-tab .task-attention { margin-right: 0; }
 
 .task-tabs .task-tab:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
   outline-offset: 2px;
-}
-
-.task-tabs .task-tab .badge {
-  font-size: 0.64rem;
-  padding: 0.1rem 0.46rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  background: color-mix(in srgb, var(--line) 42%, var(--card));
-  color: var(--muted);
-}
-
-.task-tabs .task-tab[aria-selected="true"] .badge:not(.ok, .warn, .wait, .bad, .checking) {
-  background: color-mix(in srgb, var(--accent-soft) 55%, var(--card));
-  color: color-mix(in srgb, var(--accent) 70%, var(--ink));
 }
 
 .task-agent-panel { display: grid; gap: 0.45rem; }
@@ -3561,6 +3546,27 @@ button.task-card:active { cursor: grabbing; }
 
 .task-picks { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
+#task-dialog .task-agent-panel:not([hidden]) .task-section .task-log {
+  flex: none;
+  min-height: 0;
+  max-height: 16rem;
+}
+
+.task-sections {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.task-section {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.task-you-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 .task-followup {
   display: grid;
   gap: 0.7rem;
@@ -3575,6 +3581,8 @@ button.task-card:active { cursor: grabbing; }
   border-radius: 12px;
   background: color-mix(in srgb, var(--card) 88%, var(--bg));
 }
+
+.task-box:not(:has(.task-box-actions)) { padding-bottom: 0.75rem; }
 
 .task-box-title {
   margin: 0;
@@ -3610,6 +3618,10 @@ button.task-card:active { cursor: grabbing; }
 .task-ask-prompt { margin: 0; font-weight: 600; }
 
 .task-choice { display: flex; align-items: center; gap: 0.4rem; }
+
+.task-other { display: grid; gap: 0.35rem; }
+.task-other textarea { display: none; }
+.task-other:has(input:checked) textarea { display: block; }
 
 #task-form[hidden] { display: none; }
 
@@ -3662,6 +3674,15 @@ button.task-card:active { cursor: grabbing; }
 }
 
 #task-delete { margin-right: auto; }
+
+.task-busy {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.task-busy[hidden] { display: none; }
 
 #task-delete-dialog {
   width: min(36rem, calc(100vw - 2rem));

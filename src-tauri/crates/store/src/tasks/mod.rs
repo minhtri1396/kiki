@@ -95,6 +95,24 @@ impl Store {
             tasks.get(id)
         })
     }
+
+    /// SaveTaskWorktree records the Orca id of the worktree created for one repository of a task.
+    /// Saving the same repository again replaces the id.
+    pub fn save_task_worktree(&self, task_id: &str, repo: &str, orca_id: &str) -> Result<()> {
+        let task_id = task_id.trim();
+        let repo = repo.trim();
+        let trimmed = orca_id.trim();
+        let orca_id = trimmed.strip_prefix("id:").unwrap_or(trimmed).trim();
+        if task_id.is_empty() || repo.is_empty() || orca_id.is_empty() {
+            return Err(TaskError::new("Orca did not return a worktree.").into());
+        }
+        self.with_db(|db| TaskRepo::new(db).save_worktree(task_id, repo, orca_id))
+    }
+
+    /// TaskWorktrees returns the Orca ids saved for a task, one per repository.
+    pub fn task_worktrees(&self, task_id: &str) -> Result<Vec<String>> {
+        self.with_db(|db| TaskRepo::new(db).worktree_ids(task_id.trim()))
+    }
 }
 
 /// Points the task at its group's Jira epic. A task without a group has no epic link and no parent.

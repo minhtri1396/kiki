@@ -8,6 +8,7 @@ use chrono::Utc;
 use kiki_orca as orca;
 use kiki_store as store;
 use kiki_util::Ctx;
+use serde_json::Value;
 
 use super::status::{orca_run_status, RunStatus};
 use crate::Server;
@@ -97,7 +98,15 @@ impl Server {
                 .orca
                 .terminal_idle(&ctx.with_timeout(READ_TIMEOUT), &run.terminal)
                 .unwrap_or(false);
-        let seen = Observation::of(&view, idle, run);
+        let mut seen = Observation::of(&view, idle, run);
+        if !seen.waits_for_user() && screen_is_waiting(&view.log) {
+            if let Some(message) = self.folded_reply(&run.task_id, &run.agent_id) {
+                let (_, recovered) = orca::transcript(&message);
+                if !recovered.questions.is_empty() || !recovered.result.trim().is_empty() {
+                    seen.ask = recovered;
+                }
+            }
+        }
         let asked = stored_questions(&seen.ask);
         let pending = match seen.status.phase(seen.waits_for_user()) {
             Some(phase) => Pending {
@@ -115,6 +124,41 @@ impl Server {
             .questions(&pending.questions)
             .result(&pending.result);
         self.store.record_task_run(&update).ok()
+    }
+
+    /// Records a questions block or a result the agent sent in its reply, when the terminal screen
+    /// has folded that block into the input box.
+    pub(crate) fn note_agent_reply(&self, agent: &str, task: &str, event: &str, input: &[u8]) {
+        let event = event.trim().to_ascii_lowercase();
+        if event != "afteragentresponse" && event != "stop" {
+            return;
+        }
+        let task = task.trim();
+        let agent = agent.trim();
+        if task.is_empty() || agent.is_empty() {
+            return;
+        }
+        let Some(message) = reply_text(input) else {
+            return;
+        };
+        let (_, ask) = orca::transcript(&message);
+        if ask.questions.is_empty() && ask.prompt.trim().is_empty() && ask.result.trim().is_empty() {
+            return;
+        }
+        let questions = stored_questions(&ask);
+        let _ = self.store.record_task_run(
+            &store::RunUpdate::new(task, agent, "idle", store::RunPhase::Review)
+                .ask(&ask.prompt, &ask.options)
+                .questions(&questions)
+                .result(&ask.result),
+        );
+    }
+
+    /// The assistant reply Orca kept for this agent, when the rendered screen folded the questions block.
+    fn folded_reply(&self, task_id: &str, agent_id: &str) -> Option<String> {
+        let path = assistant_status_path()?;
+        let worktrees = self.store.task_worktrees(task_id).unwrap_or_default();
+        assistant_reply(&path, agent_id, &worktrees)
     }
 
     /// The phase and question that leave the agent as it is, for a terminal whose status Orca could not tell.
@@ -145,4 +189,85 @@ impl Server {
             result: current.result.clone(),
         })
     }
+}
+
+/// The rendered screen is offering the suggested answer, so the agent is waiting even when the
+/// questions block itself was folded out of the frame.
+fn screen_is_waiting(log: &str) -> bool {
+    log.to_lowercase().contains("accept suggestion")
+}
+
+/// The assistant text of a hook payload. Empty when the payload has none.
+fn reply_text(input: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(input).ok()?;
+    let text = ["lastAssistantMessage", "last_assistant_message"]
+        .iter()
+        .find_map(|key| value.get(*key).and_then(Value::as_str))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// Orca's record of the last assistant reply for each running agent.
+fn assistant_status_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    let home = std::path::PathBuf::from(home);
+    let candidates = [
+        home.join("Library/Application Support/orca/agent-hooks/last-status.json"),
+        home.join(".local/share/orca/agent-hooks/last-status.json"),
+    ];
+    candidates.into_iter().find(|path| path.is_file())
+}
+
+/// The newest assistant reply in `path` for `agent_id`. Saved worktree ids limit the match to those
+/// worktrees. With no saved id, the newest reply for the agent is used.
+pub(super) fn assistant_reply(path: &std::path::Path, agent_id: &str, worktrees: &[String]) -> Option<String> {
+    let agent_id = agent_id.trim();
+    if agent_id.is_empty() {
+        return None;
+    }
+    let raw = std::fs::read(path).ok()?;
+    let value: Value = serde_json::from_slice(&raw).ok()?;
+    let entries = value.get("entries")?.as_object()?;
+    let needle = format!("You are {agent_id} (");
+    let saved: Vec<&str> = worktrees
+        .iter()
+        .map(|id| id.trim())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let mut found: Vec<(i64, bool, String)> = Vec::new();
+    for entry in entries.values() {
+        let prompt = entry.pointer("/payload/prompt").and_then(Value::as_str).unwrap_or("");
+        if !prompt.contains(&needle) {
+            continue;
+        }
+        let message = entry
+            .pointer("/payload/lastAssistantMessage")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if message.is_empty() {
+            continue;
+        }
+        let worktree = entry.get("worktreeId").and_then(Value::as_str).unwrap_or("");
+        let owned = saved.iter().any(|id| worktree.contains(id));
+        let stamp = entry.get("receivedAt").and_then(Value::as_i64).unwrap_or(0);
+        found.push((stamp, owned, message.to_string()));
+    }
+    let owned: Vec<_> = found.iter().filter(|(_, owned, _)| *owned).collect();
+    let pool: Vec<&(i64, bool, String)> = if !owned.is_empty() {
+        owned
+    } else if saved.is_empty() {
+        found.iter().collect()
+    } else {
+        Vec::new()
+    };
+    pool.into_iter()
+        .max_by_key(|(stamp, _, _)| *stamp)
+        .map(|(_, _, message)| message.clone())
 }

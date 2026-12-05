@@ -76,7 +76,10 @@ impl Server {
             let mut snap = prep.snap.clone();
             for repo in task_repos(prep)? {
                 let feature = feature_spec(prep, &repo.kind, repo.branch.clone())?;
-                let folder = client.ensure_task_worktree(ctx, &repo.folder, &repo.project, &feature)?;
+                let opened = client.ensure_task_worktree(ctx, &repo.folder, &repo.project, &feature)?;
+                self.store
+                    .save_task_worktree(&prep.task_id, &repo.kind, &opened.orca_id)?;
+                let folder = opened.folder;
                 if repo.kind != prep.kind {
                     binder.bind(&prep.task_id, &prep.agent.id, &folder, repo.readonly, &repo.services)?;
                 } else {
@@ -112,15 +115,9 @@ fn launch_spec(prep: &LaunchPrep, prompt: &str) -> Result<LaunchSpec> {
         .build())
 }
 
-/// The Orca project of repository `kind`. Repositories whose folders sit in one git checkout share one project.
+/// The Orca project of repository `kind`. Each repository has its own project.
 fn project_of(prep: &LaunchPrep, kind: &str) -> Result<String> {
-    let folders: Vec<(String, String)> = prep
-        .snap
-        .repos
-        .iter()
-        .map(|repo| (repo.kind.clone(), repo.folder.clone()))
-        .collect();
-    orca::repo_project_name(&prep.snap.workspace_id, kind, &folders)
+    orca::repo_project_name(&prep.snap.workspace_id, kind)
 }
 
 /// The task worktree of repository `repo` of `prep` on `branch`: in the sidebar folder of the workspace, named

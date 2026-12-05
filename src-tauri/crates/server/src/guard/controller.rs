@@ -40,6 +40,7 @@ impl GuardController {
             None => Vec::new(),
         };
         let decision = server.check_guard(&body.agent, &body.task, &body.cwd, &body.event, &input);
+        server.note_agent_reply(&body.agent, &body.task, &body.event, &input);
         Ok(write_json(
             200,
             &json!({ "allow": decision.allow, "message": decision.message }),

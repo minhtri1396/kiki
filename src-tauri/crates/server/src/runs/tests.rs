@@ -306,3 +306,48 @@ fn the_launch_prompt_and_the_agent_block_work_with_the_transcript_parser() {
     assert!(question.fields);
     assert_eq!(question.options, vec!["Ticket", "Scope"]);
 }
+
+#[test]
+fn a_folded_screen_uses_the_assistant_reply_for_that_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("last-status.json");
+    std::fs::write(
+        &path,
+        r#"{
+          "entries": {
+            "one": {
+              "worktreeId": "repo::/docs::workspace:a",
+              "receivedAt": 1,
+              "payload": {
+                "prompt": "You are requirement_document (Document Writer).",
+                "lastAssistantMessage": "Ready.\n===== QUESTIONS =====\nQ: Index\nHow should I continue?\nA: choice\n- Read files\n- Wait for setup\nS: Wait for setup\n===== END QUESTIONS ====="
+              }
+            },
+            "other": {
+              "worktreeId": "repo::/backend::workspace:b",
+              "receivedAt": 9,
+              "payload": {
+                "prompt": "You are requirement_planner (Planner).",
+                "lastAssistantMessage": "===== QUESTIONS =====\nQ: Other\nNope.\nA: text\n===== END QUESTIONS ====="
+              }
+            }
+          }
+        }"#,
+    )
+    .unwrap();
+    let message = super::sync::assistant_reply(&path, "requirement_document", &["repo::/docs::workspace:a".into()])
+        .expect("reply");
+    let (_, ask) = orca::transcript(&message);
+    assert_eq!(ask.questions.len(), 1, "{ask:?}");
+    assert_eq!(ask.questions[0].prompt, "Index");
+    assert_eq!(ask.questions[0].options, vec!["Read files", "Wait for setup"]);
+    assert!(
+        super::sync::assistant_reply(
+            &path,
+            "requirement_document",
+            &["repo::/missing".into(), "repo::/other".into()]
+        )
+        .is_none(),
+        "another worktree's reply was used"
+    );
+}

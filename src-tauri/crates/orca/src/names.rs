@@ -77,6 +77,15 @@ pub(crate) fn names_task_worktree(name: &str, task_id: &str, repo: &str) -> bool
         && (name == task_worktree_name(task_id, repo) || name == task_id || name.ends_with(&format!("Task: {task_id}")))
 }
 
+/// Whether `name` is any worktree of task `task_id`, whichever repository it was opened for.
+/// Several agents can open the same repository, so one task can have several worktrees with the same name.
+pub(crate) fn names_task(name: &str, task_id: &str) -> bool {
+    let name = name.trim();
+    let task_id = task_id.trim();
+    !task_id.is_empty()
+        && (name == task_id || name.starts_with(&format!("{task_id}-")) || name.ends_with(&format!("Task: {task_id}")))
+}
+
 /// FeatureBranch is the git branch for the worktree created for one repo of a task.
 /// A Jira key is included when the task has one. The document repo is spelled docs.
 pub fn feature_branch(ticket: &str, slug: &str, kind: &str) -> Result<String> {
@@ -125,6 +134,8 @@ mod tests {
         );
         assert!(names_task_worktree("Task: 12", "12", "backend"));
         assert!(names_task_worktree(" 12 ", "12", "backend"));
+        assert!(names_task("12-website", "12") && names_task("Group: 4 - Task: 12", "12"));
+        assert!(!names_task("112-website", "12") && !names_task("Group: 4 - Task: 112", "12"));
         assert!(!names_task_worktree("Group: 4 - Task: 112", "12", "backend"));
         assert!(!names_task_worktree("main", "12", "backend") && !names_task_worktree("main", "", "backend"));
         assert_eq!(MAIN_WORKTREE_NAME, "main");

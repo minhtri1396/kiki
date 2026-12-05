@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use anyhow::Result;
 use rusqlite::{params, Connection};
 
-use super::TaskRun;
+use super::{RunSection, TaskRun};
 use crate::db::{ensure_columns, text};
 use crate::tasks::{ErrTaskNotFound, Task};
 
-const RUN_SELECT: &str = "SELECT task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at, result FROM task_runs";
+const RUN_SELECT: &str = "SELECT task_id, agent_id, terminal, orca_status, log, ask_prompt, ask_options, started_at, updated_at, result, sections FROM task_runs";
 
 pub(crate) struct RunRepo<'a> {
     db: &'a Connection,
@@ -43,6 +43,7 @@ impl<'a> RunRepo<'a> {
                 ("ask_prompt", "ask_prompt TEXT NOT NULL DEFAULT ''"),
                 ("ask_options", "ask_options TEXT NOT NULL DEFAULT '[]'"),
                 ("result", "result TEXT NOT NULL DEFAULT ''"),
+                ("sections", "sections TEXT NOT NULL DEFAULT '[]'"),
             ],
         )
     }
@@ -59,10 +60,36 @@ impl<'a> RunRepo<'a> {
 			ask_prompt = '',
 			ask_options = '[]',
 			result = '',
+			sections = '[]',
 			started_at = excluded.started_at,
 			updated_at = excluded.updated_at",
             params![task_id, agent_id, terminal, stamp, stamp],
         )?;
+        Ok(())
+    }
+
+    /// One agent's run. Missing when that agent has not been started.
+    pub(crate) fn one(&self, task_id: &str, agent_id: &str) -> Result<TaskRun> {
+        let mut stmt = self
+            .db
+            .prepare(&format!("{RUN_SELECT} WHERE task_id = ? AND agent_id = ?"))?;
+        let mut rows = stmt.query(params![task_id, agent_id])?;
+        match rows.next()? {
+            Some(row) => read_run(row),
+            None => Err(ErrTaskNotFound.into()),
+        }
+    }
+
+    /// Replaces the saved turns of one run.
+    pub(crate) fn set_sections(&self, task_id: &str, agent_id: &str, sections: &[RunSection]) -> Result<()> {
+        let encoded = serde_json::to_string(sections)?;
+        let n = self.db.execute(
+            "UPDATE task_runs SET sections = ? WHERE task_id = ? AND agent_id = ?",
+            params![encoded, task_id, agent_id],
+        )?;
+        if n == 0 {
+            return Err(ErrTaskNotFound.into());
+        }
         Ok(())
     }
 
@@ -151,23 +178,28 @@ fn scan_runs(stmt: &mut rusqlite::Statement<'_>) -> Result<Vec<TaskRun>> {
     let mut rows = stmt.query([])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        let options = text(row, 6)?;
-        let (ask_options, ask_questions) = decode_ask(&options);
-        out.push(TaskRun {
-            task_id: text(row, 0)?,
-            agent_id: text(row, 1)?,
-            terminal: text(row, 2)?,
-            status: text(row, 3)?,
-            log: text(row, 4)?,
-            ask_prompt: text(row, 5)?,
-            ask_options,
-            ask_questions,
-            started_at: text(row, 7)?,
-            updated_at: text(row, 8)?,
-            result: text(row, 9)?,
-        });
+        out.push(read_run(row)?);
     }
     Ok(out)
+}
+
+fn read_run(row: &rusqlite::Row<'_>) -> Result<TaskRun> {
+    let options = text(row, 6)?;
+    let (ask_options, ask_questions) = decode_ask(&options);
+    Ok(TaskRun {
+        task_id: text(row, 0)?,
+        agent_id: text(row, 1)?,
+        terminal: text(row, 2)?,
+        status: text(row, 3)?,
+        log: text(row, 4)?,
+        ask_prompt: text(row, 5)?,
+        ask_options,
+        ask_questions,
+        started_at: text(row, 7)?,
+        updated_at: text(row, 8)?,
+        result: text(row, 9)?,
+        sections: decode_sections(&text(row, 10)?),
+    })
 }
 
 /// A questions block is stored as objects. A single question is stored as a list of option strings.
@@ -192,6 +224,14 @@ fn decode_options(raw: &str) -> Vec<String> {
         .ok()
         .flatten()
         .unwrap_or_default()
+}
+
+fn decode_sections(raw: &str) -> Vec<RunSection> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    serde_json::from_str(raw).unwrap_or_default()
 }
 
 /// The last `max` characters of `text`.

@@ -7,9 +7,9 @@
 //! is picked by its Orca id, never by its path.
 
 use crate::backend::Backend;
-use crate::names::{names_task_worktree, task_worktree_name, MAIN_WORKTREE_NAME};
+use crate::names::{names_task, names_task_worktree, task_worktree_name, MAIN_WORKTREE_NAME};
 use crate::paths::{abs_path, same_path};
-use crate::wire::{nd, parse, Envelope};
+use crate::wire::{json_ok, nd, orca_gone, parse, Envelope};
 use anyhow::{anyhow, Result};
 use kiki_util::{path, Ctx};
 use serde::Deserialize;
@@ -43,16 +43,33 @@ impl WorktreeRow {
     fn worktree(&self) -> Worktree {
         Worktree {
             path: self.path.clone(),
+            id: self.id.clone(),
             selector: self.selector(),
         }
     }
 }
 
-/// One worktree: its folder, and the selector Orca takes to address exactly this worktree.
+/// One worktree: its folder, the Orca id that addresses it alone, and the selector built from that id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Worktree {
     pub(crate) path: String,
+    pub(crate) id: String,
     pub(crate) selector: String,
+}
+
+/// The repository folder, then its git checkout when that checkout is a different directory.
+/// Orca keeps a task workspace on the repository folder, which can sit inside a larger checkout.
+pub(crate) fn search_roots(folder: &str) -> Vec<String> {
+    let folder = folder.trim();
+    if folder.is_empty() {
+        return Vec::new();
+    }
+    let mut roots = vec![folder.to_string()];
+    let checkout = locate(folder).root;
+    if !checkout.trim().is_empty() && !crate::paths::same_path(folder, &checkout) {
+        roots.push(checkout);
+    }
+    roots
 }
 
 /// The `result` of `worktree list` and `worktree create`: a list, a single worktree, or the bare path.
@@ -88,9 +105,23 @@ fn worktree_rows(out: &[u8]) -> Vec<WorktreeRow> {
     rows
 }
 
-/// The worktree of repo `repo` of task `task_id`. The main worktree never is.
-pub(crate) fn task_worktree(out: &[u8], task_id: &str, repo: &str) -> Option<Worktree> {
-    task_row(out, task_id, repo).map(|row| row.worktree())
+/// Every worktree whose name belongs to task `task_id`. The main worktree is never one of them.
+/// One task can own several, including duplicates opened for the same repository.
+pub(crate) fn owned_task_worktrees(out: &[u8], task_id: &str) -> Vec<Worktree> {
+    worktree_rows(out)
+        .into_iter()
+        .filter(|row| !row.is_main && !row.path.is_empty() && names_task(&row.display_name, task_id))
+        .map(|row| row.worktree())
+        .collect()
+}
+
+/// Every worktree of repo `repo` of task `task_id`.
+pub(crate) fn task_worktrees_for(out: &[u8], task_id: &str, repo: &str) -> Vec<Worktree> {
+    worktree_rows(out)
+        .into_iter()
+        .filter(|row| !row.is_main && !row.path.is_empty() && names_task_worktree(&row.display_name, task_id, repo))
+        .map(|row| row.worktree())
+        .collect()
 }
 
 fn task_row(out: &[u8], task_id: &str, repo: &str) -> Option<WorktreeRow> {
@@ -147,12 +178,6 @@ pub fn locate(folder: &str) -> RepoPlace {
     }
 }
 
-fn branch_matches(got: &str, want: &str) -> bool {
-    let got = got.strip_prefix("refs/heads/").unwrap_or(got);
-    let want = want.strip_prefix("refs/heads/").unwrap_or(want);
-    !got.is_empty() && got == want
-}
-
 pub(crate) struct Worktrees {
     backend: Backend,
 }
@@ -162,11 +187,20 @@ impl Worktrees {
         Worktrees { backend }
     }
 
+    /// The worktrees of the repo at `root`. A path Orca does not have as a repo has none: the project is the
+    /// repository folder, which can sit inside a larger git checkout.
     fn list(&self, ctx: &Ctx, root: &str) -> Result<Vec<u8>> {
-        self.backend.cli.run(
+        let out = self.backend.cli.command_output(
             ctx,
             &["worktree", "list", "--repo", format!("path:{root}").as_str(), "--json"],
-        )
+        )?;
+        if json_ok(&out) {
+            return Ok(out);
+        }
+        if orca_gone(&out) {
+            return Ok(br#"{"ok":true,"result":{"worktrees":[]}}"#.to_vec());
+        }
+        Err(anyhow!("orca worktree failed\n{}", crate::cli::trim(&out)))
     }
 
     fn set_name(&self, ctx: &Ctx, selector: &str, name: &str) -> Result<()> {
@@ -185,23 +219,27 @@ impl Worktrees {
         Ok(())
     }
 
-    /// Names the main worktree of the repo at `root` `main`, so it is not mistaken for a task's.
-    pub(crate) fn name_main(&self, ctx: &Ctx, root: &str) -> Result<()> {
-        let listed = self.list(ctx, root)?;
-        for row in worktree_rows(&listed) {
-            if row.is_main && row.display_name.trim() != MAIN_WORKTREE_NAME {
-                self.set_name(ctx, &row.selector(), MAIN_WORKTREE_NAME)?;
+    /// Names the main worktree of the repository folder `main`, so it is not mistaken for a task's. The git
+    /// checkout that holds the folder is checked too, and a path that is not an Orca repo is skipped.
+    pub(crate) fn name_main(&self, ctx: &Ctx, folder: &str) -> Result<()> {
+        for root in search_roots(folder) {
+            let listed = self.list(ctx, &root)?;
+            for row in worktree_rows(&listed) {
+                if row.is_main && row.display_name.trim() != MAIN_WORKTREE_NAME {
+                    self.set_name(ctx, &row.selector(), MAIN_WORKTREE_NAME)?;
+                }
             }
         }
         Ok(())
     }
 
-    /// The worktree of repo `repo` of task `task_id` for the git checkout at `root`, created on `branch` when
-    /// missing and named `{task_id}-{repo}`. A worktree with an older name is found and renamed.
+    /// The worktree of repo `repo` of task `task_id` for the repository folder `folder`, created on `branch` when
+    /// missing and named `{task_id}-{repo}`. A worktree with an older name is found and renamed. The result carries
+    /// the Orca id, which is what a later delete uses.
     pub(crate) fn ensure(
         &self,
         ctx: &Ctx,
-        root: &str,
+        folder: &str,
         project: &str,
         task_id: &str,
         repo: &str,
@@ -213,7 +251,8 @@ impl Worktrees {
             return Err(anyhow!("worktree name is required"));
         }
         let label = task_worktree_name(task_id, repo);
-        if let Some(row) = task_row(&self.list(ctx, root)?, task_id, repo) {
+        let roots = search_roots(folder);
+        if let Some(row) = self.find_task(ctx, &roots, task_id, repo)? {
             if row.display_name.trim() != label {
                 self.set_name(ctx, &row.selector(), &label)?;
             }
@@ -235,16 +274,28 @@ impl Worktrees {
             ],
         )?;
         // The listing has the Orca id that tells this worktree from the main one; the create reply may not.
-        let row = task_row(&self.list(ctx, root)?, task_id, repo).or_else(|| {
-            let rows = worktree_rows(&created);
-            rows.iter()
-                .find(|row| !row.is_main && !row.path.is_empty() && branch_matches(&row.branch, branch))
-                .or_else(|| rows.iter().find(|row| !row.is_main && !row.path.is_empty()))
-                .cloned()
+        let row = self.find_task(ctx, &roots, task_id, repo)?.or_else(|| {
+            worktree_rows(&created)
+                .into_iter()
+                .find(|row| !row.is_main && !row.id.trim().is_empty() && !row.path.is_empty())
         });
-        let row = row.ok_or_else(|| anyhow!("Orca created worktree {label} but did not return its folder"))?;
+        let row = row.ok_or_else(|| anyhow!("Orca created worktree {label} but did not return its id"))?;
         self.set_name(ctx, &row.selector(), &label)?;
         Ok(row.worktree())
+    }
+
+    /// The task workspace with an Orca id, searched on each root. A row without an id is skipped: a path would
+    /// also match the main worktree.
+    fn find_task(&self, ctx: &Ctx, roots: &[String], task_id: &str, repo: &str) -> Result<Option<WorktreeRow>> {
+        for root in roots {
+            let listed = self.list(ctx, root)?;
+            if let Some(row) = task_row(&listed, task_id, repo) {
+                if !row.id.trim().is_empty() {
+                    return Ok(Some(row));
+                }
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -278,6 +329,10 @@ fn git_common_dir(dir: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn task_worktree(out: &[u8], task_id: &str, repo: &str) -> Option<Worktree> {
+        task_worktrees_for(out, task_id, repo).into_iter().next()
+    }
     use std::path::Path;
     use std::process::Command as Cmd;
 
@@ -340,7 +395,6 @@ mod tests {
         assert!(task_worktree(list, " ", "backend").is_none());
         let one = br#"{"ok":true,"result":{"path":"/w/b","branch":"feat/b"}}"#;
         assert_eq!(worktree_rows(one)[0].path, "/w/b");
-        assert!(branch_matches("refs/heads/feat/b", "feat/b"));
         assert!(worktree_rows(b"junk").is_empty());
     }
 
@@ -362,19 +416,20 @@ mod tests {
         let list = br#"{"ok":true,"result":{"worktrees":[
             {"id":"r::/d","path":"/d","displayName":"main","isMainWorktree":true},
             {"id":"r::/d::workspace:w1","path":"/d","displayName":"12-backend","isMainWorktree":false}]}}"#;
-        let found = task_worktree(list, "12", "backend").unwrap();
-        assert_eq!(found.selector, "id:r::/d::workspace:w1");
-        assert_eq!(found.path, "/d");
+        let found = task_worktrees_for(list, "12", "backend");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].selector, "id:r::/d::workspace:w1");
+        assert_eq!(found[0].path, "/d");
         // A worktree from before the `{task}-{repo}` name is still found, so it can be renamed.
         let older = br#"{"ok":true,"result":{"worktrees":[
             {"id":"r::/d","path":"/d","displayName":"12","isMainWorktree":true},
             {"id":"r::/d::workspace:w1","path":"/d","displayName":"Group: 4 - Task: 12","isMainWorktree":false}]}}"#;
         assert_eq!(
-            task_worktree(older, "12", "backend").unwrap().selector,
+            task_worktrees_for(older, "12", "backend")[0].selector,
             "id:r::/d::workspace:w1"
         );
         let no_id = br#"{"ok":true,"result":{"worktrees":[{"path":"/w","displayName":"12-backend"}]}}"#;
-        assert_eq!(task_worktree(no_id, "12", "backend").unwrap().selector, "path:/w");
+        assert_eq!(task_worktrees_for(no_id, "12", "backend")[0].selector, "path:/w");
     }
 
     #[test]

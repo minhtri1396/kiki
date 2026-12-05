@@ -146,6 +146,7 @@
       </div>
       <p id="task-error" class="result error" hidden></p>
       <p id="task-result" class="result" hidden></p>
+      <p id="task-busy" class="task-busy" hidden><span class="spinner" aria-hidden="true"></span>Deleting…</p>
       <div class="actions">
         <button type="button" id="task-delete" class="danger" hidden>Delete</button>
         <button type="button" id="task-cancel">Cancel</button>
@@ -259,11 +260,6 @@
           <span>Name</span>
           <input id="repo-name-input" type="text" autocomplete="off" spellcheck="false" placeholder="firmware">
         </label>
-        <label class="check-line">
-          <input id="repo-name-divided" type="checkbox">
-          <span>This repository is divided into services</span>
-        </label>
-        <p id="repo-name-divided-note" class="hint" hidden>KIKI finds services in this repository with Nx.</p>
       </div>
       <p id="repo-name-error" class="result error" hidden></p>
       <div class="actions">

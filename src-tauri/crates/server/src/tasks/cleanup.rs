@@ -58,6 +58,7 @@ impl Server {
             repos: kinds,
             folders,
             terminals: run_terminals(task),
+            worktrees: self.store.task_worktrees(&task.id)?,
         };
         self.orca.remove_task(ctx, &scope)
     }

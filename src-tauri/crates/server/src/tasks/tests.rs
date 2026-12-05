@@ -230,6 +230,58 @@ printf '%s\n' '{"ok":false,"error":{"code":"runtime_error","message":"still open
 }
 
 #[test]
+fn delete_task_removes_the_saved_orca_worktree() {
+    let (mut app, tmp) = new_task_test_server();
+    let created = create_task(
+        &app,
+        r#"{"name":"GE-12 Ship billing","description":"Add invoices.","agents":[{"agentId":"requirement_planner"}]}"#,
+    );
+    app.store
+        .set_task_branch(&created.id, "ship_billing", "GE-12 Ship billing")
+        .unwrap();
+    app.store
+        .save_task_run(&created.id, "requirement_planner", "term_plan")
+        .unwrap();
+    app.store
+        .save_task_worktree(&created.id, "document", "wt-docs")
+        .unwrap();
+    let id = created.id.clone();
+    let log = tmp.path().join("args");
+    let script = tmp.path().join("orca");
+    let body = format!(
+        r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+if [ "$1" = "status" ]; then
+  printf '%s\n' '{{"ok":true,"result":{{"app":{{"running":true}}}}}}'
+  exit 0
+fi
+printf '%s\n' '{{"ok":true}}'
+"#,
+        log = log.display()
+    );
+    write_script(&script, &body);
+    app.orca = orca::Client {
+        bin: script.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let (status, text) = call(&app, "DELETE", &format!("/api/tasks/{id}"), None);
+    assert_eq!(status, 200, "delete status = {status} body = {text}");
+    let got = std::fs::read_to_string(&log).unwrap();
+    for want in [
+        "terminal close --terminal term_plan --tab --json",
+        "terminal close --worktree id:wt-docs --all --json",
+        "worktree rm --worktree id:wt-docs --json",
+    ] {
+        assert!(got.contains(want), "log missing {want:?}\n{got}");
+    }
+    assert!(
+        got.matches("worktree rm").count() == 1 && !got.contains("branch:"),
+        "a worktree other than the saved one was removed\n{got}"
+    );
+    assert!(app.store.tasks().unwrap().is_empty());
+}
+
+#[test]
 fn task_belongs_to_group() {
     let (app, _tmp) = new_task_test_server();
     let snapshot = state(&app);

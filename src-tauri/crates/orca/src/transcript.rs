@@ -46,6 +46,7 @@ struct Spoken {
 static OPTION_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:[0-9]+[.)]|[-*•]|[❯›])[\t\n\x0C\r ]+(.+)$").unwrap());
 static WORKED_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^worked for [0-9]").unwrap());
+static CLOCK_SUFFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+\d{1,2}:\d{2}\s*(?:AM|PM)\s*$").unwrap());
 static VERSION_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^v[0-9]{4}\.").unwrap());
 static SHELL_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^@\t\n\x0C\r ]+@[^\t\n\x0C\r ]+").unwrap());
 static USER_ASK: LazyLock<Regex> = LazyLock::new(|| {
@@ -135,9 +136,13 @@ fn spoken_lines(screen: &str) -> Vec<Spoken> {
             continue;
         }
         let kind = if thinking { LineKind::Thinking } else { LineKind::Answer };
+        let text = without_clock(line);
+        if text.is_empty() {
+            continue;
+        }
         lines.push(Spoken {
             kind,
-            text: line.to_string(),
+            text: text.to_string(),
         });
         if kind == LineKind::Answer {
             thinking = false;
@@ -196,11 +201,18 @@ fn chrome_line(line: &str) -> bool {
         || lower == "auto"
         || lower.starts_with("auto \u{b7}")
         || lower.contains("always-approve")
+        || lower.contains("accept suggestion")
         || lower.contains("shift+tab")
         || lower.contains("ctrl+x:")
         || lower.ends_with("[unified]")
         || WORKED_LINE.is_match(line)
+        || lower.contains("[dashboard]")
+        || lower.contains("user_prompt_submit hook")
+        || lower.contains("hook (global/settings) failed")
+        || (line.contains("~/") && line.contains('\u{2502}'))
         || line.starts_with("~/")
+        || line.starts_with('\u{276f}')
+        || line.starts_with('\u{203a}')
         || (line.contains('@') && line.contains("cursor-agent"))
     {
         return true;
@@ -209,6 +221,14 @@ fn chrome_line(line: &str) -> bool {
         return true;
     }
     !line.chars().any(|c| c.is_alphabetic() || c.is_numeric())
+}
+
+/// A clock drawn at the right edge of a terminal row, joined onto the text when the screen is read.
+fn without_clock(line: &str) -> &str {
+    match CLOCK_SUFFIX.find(line) {
+        Some(found) => line[..found.start()].trim_end(),
+        None => line,
+    }
 }
 
 fn is_thinking_header(line: &str) -> bool {
@@ -591,6 +611,32 @@ mod tests {
     }
 
     #[test]
+    fn the_input_box_under_a_questions_block_is_not_the_agent_speaking() {
+        // Cursor draws the suggested answer in the composer and folds the block on screen.
+        // The fences stay in the scroll the user sees, with the composer on the next lines.
+        let screen = [
+            "The document repository is not ready.",
+            "===== QUESTIONS =====",
+            "Q: Index",
+            "How should I continue?",
+            "A: choice",
+            "- Read files",
+            "- Wait for setup S: Wait for setup ===== END QUESTIONS =====",
+            "\u{2502} \u{276f} Wait for setup \u{2502}",
+            "\u{2570}\u{2500}\u{2500} Grok 4.7 (high) \u{b7} always-approve \u{2500}\u{256f}",
+            "Tab/\u{2192}:accept suggestion  \u{2502}  Shift+Tab:mode  \u{2502}  Ctrl+x:shortcuts [unified]",
+        ]
+        .join("\n");
+        let (text, ask) = transcript(&screen);
+        assert_eq!(text, "The document repository is not ready.", "text = {text:?}");
+        assert_eq!(ask.questions.len(), 1, "ask = {ask:?}");
+        assert_eq!(ask.questions[0].prompt, "Index");
+        assert_eq!(ask.questions[0].detail, "How should I continue?");
+        assert_eq!(ask.questions[0].options, vec!["Read files", "Wait for setup"]);
+        assert_eq!(ask.questions[0].suggestion, "Wait for setup");
+    }
+
+    #[test]
     fn the_status_bar_under_the_questions_is_not_the_agent_speaking() {
         let screen = [
             "No file was created.",
@@ -671,5 +717,29 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(transcript(&done).1.result, "- Wrote requirement.html");
+    }
+
+    #[test]
+    fn a_reply_after_thought_for_drops_the_status_bar_the_hook_and_the_clock() {
+        let screen = [
+            "main ~/D/docs  48k / 256k \u{2502} [Dashboard]",
+            "Index: Wait for setup",
+            "\u{25c6} user_prompt_submit hook (global/settings) failed, ignored: exit code 1",
+            "\u{25c6} Thought for 6.1s",
+            "I am waiting.                                             8:23 PM",
+            "Tell me when that setup is done, and I will continue.",
+        ]
+        .join("\n");
+        let (text, ask) = transcript(&screen);
+        assert!(ask.prompt.is_empty() && ask.result.is_empty() && ask.questions.is_empty());
+        assert!(!text.contains("[Dashboard]"), "text = {text:?}");
+        assert!(
+            !text.contains("prompt-hook") && !text.contains("user_prompt_submit"),
+            "text = {text:?}"
+        );
+        assert!(!text.contains("8:23"), "text = {text:?}");
+        assert!(text.contains("Thought for 6.1s"), "text = {text:?}");
+        assert!(text.contains("I am waiting."), "text = {text:?}");
+        assert!(text.contains("Tell me when that setup is done"), "text = {text:?}");
     }
 }

@@ -127,7 +127,7 @@ fn a_result_is_kept_while_the_agent_waits_and_cleared_when_it_works_again() {
     assert_eq!(working.runs[0].result, "", "a working agent has no result");
     db.record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).result("- Done"))
         .unwrap();
-    let resumed = db.resume_agent(&task.id, "backend_runner").unwrap();
+    let resumed = db.resume_agent(&task.id, "backend_runner", "").unwrap();
     assert_eq!(resumed.runs[0].result, "", "a comment sends the agent back to work");
 }
 
@@ -235,7 +235,7 @@ fn resume_and_approve_need_an_agent_waiting_for_review() {
     let (_dir, db) = open_task_store();
     let task = started_task(&db, "pending");
     assert_eq!(
-        err_text(db.resume_agent(&task.id, "backend_runner").unwrap_err()),
+        err_text(db.resume_agent(&task.id, "backend_runner", "").unwrap_err()),
         "This agent is not waiting for review."
     );
     assert_eq!(
@@ -243,12 +243,12 @@ fn resume_and_approve_need_an_agent_waiting_for_review() {
         "Approve is available when the agent is waiting for review."
     );
     assert_eq!(
-        err_text(db.resume_agent(&task.id, "nobody").unwrap_err()),
+        err_text(db.resume_agent(&task.id, "nobody", "").unwrap_err()),
         "This agent is not waiting for review."
     );
     db.record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).log("done?"))
         .unwrap();
-    let resumed = db.resume_agent(&task.id, " backend_runner ").unwrap();
+    let resumed = db.resume_agent(&task.id, " backend_runner ", "Ship it").unwrap();
     assert_eq!(resumed.agents[0].status, AgentStatus::Doing);
     assert_eq!(resumed.runs[0].status, "running");
     assert_eq!(resumed.column, Column::Progress);
@@ -275,7 +275,7 @@ fn done_column_follows_the_last_approval_and_leaves_when_an_agent_is_added_back(
     let second = db.approve_agent(&created.id, "requirement_planner").unwrap();
     assert_eq!(second.column, Column::Done);
     assert!(!second.done_at.is_empty());
-    let back = db.resume_agent(&created.id, "backend_runner");
+    let back = db.resume_agent(&created.id, "backend_runner", "");
     assert!(back.is_err(), "a completed agent cannot resume");
 }
 
@@ -299,4 +299,81 @@ fn stored_values_serialize_to_the_same_text() {
         })
         .unwrap();
     assert_eq!(raw, ("progress".to_string(), "doing".to_string()));
+}
+
+#[test]
+fn a_reply_keeps_the_finished_turn_and_opens_the_next_one() {
+    let (_dir, db) = open_task_store();
+    let task = started_task(&db, "pending");
+    db.open_run_turn(&task.id, "backend_runner", "Task: Ship billing")
+        .unwrap();
+    let asking = db
+        .record_task_run(
+            &RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review)
+                .log("Thinking\nlooking at the route")
+                .ask("Which route?", &["invoice".into()]),
+        )
+        .unwrap();
+    let first = &asking.runs[0].sections;
+    assert_eq!(first.len(), 1, "sections = {first:?}");
+    assert_eq!(first[0].state, "ask");
+    assert_eq!(first[0].user, "Task: Ship billing");
+    assert!(first[0].output.is_empty(), "a finished turn drops its output");
+    assert_eq!(first[0].ask_prompt, "Which route?");
+    let resumed = db.resume_agent(&task.id, "backend_runner", "Use invoice").unwrap();
+    assert_eq!(resumed.runs[0].ask_prompt, "");
+    let turns = &resumed.runs[0].sections;
+    assert_eq!(turns.len(), 2, "sections = {turns:?}");
+    assert_eq!(turns[0].state, "ask");
+    assert_eq!(turns[0].ask_prompt, "Which route?");
+    assert_eq!(turns[1].state, "working");
+    assert_eq!(turns[1].user, "Use invoice");
+    let working = db
+        .record_task_run(
+            &RunUpdate::new(&task.id, "backend_runner", "running", RunPhase::Doing).log("Reading the handler."),
+        )
+        .unwrap();
+    assert_eq!(working.runs[0].sections[1].output, "Reading the handler.");
+    assert_eq!(working.runs[0].sections[0].ask_prompt, "Which route?");
+    let done = db
+        .record_task_run(
+            &RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).result("Added the route."),
+        )
+        .unwrap();
+    let settled = &done.runs[0].sections;
+    assert_eq!(settled.len(), 2, "sections = {settled:?}");
+    assert_eq!(settled[1].state, "done");
+    assert_eq!(settled[1].result, "Added the route.");
+    assert!(settled[1].output.is_empty());
+    assert!(settled[1].reply.is_empty(), "a result block is the finished text");
+}
+
+#[test]
+fn a_finished_turn_without_a_result_keeps_the_agents_reply() {
+    let (_dir, db) = open_task_store();
+    let task = started_task(&db, "pending");
+    db.open_run_turn(&task.id, "backend_runner", "Index: Wait for setup")
+        .unwrap();
+    let screen = [
+        "main ~/docs",
+        "Index: Wait for setup",
+        "\u{25c6} Thought for 6.1s",
+        "I am waiting.",
+        "Tell me when that setup is done, and I will continue.",
+    ]
+    .join("\n");
+    let done = db
+        .record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review).log(&screen))
+        .unwrap();
+    let section = &done.runs[0].sections[0];
+    assert_eq!(section.state, "done");
+    assert!(section.output.is_empty() && section.result.is_empty());
+    assert_eq!(
+        section.reply,
+        "I am waiting.\nTell me when that setup is done, and I will continue."
+    );
+    let again = db
+        .record_task_run(&RunUpdate::new(&task.id, "backend_runner", "idle", RunPhase::Review))
+        .unwrap();
+    assert_eq!(again.runs[0].sections[0].reply, section.reply);
 }

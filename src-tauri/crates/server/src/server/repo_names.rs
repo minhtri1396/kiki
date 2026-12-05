@@ -19,19 +19,18 @@ use crate::http::Response;
 #[serde(default)]
 pub(crate) struct RepoNameBody {
     name: String,
-    divided: bool,
 }
 
 impl Server {
     /// Creates a repository from the name in the body and returns the new state.
     pub(crate) fn create_repo(&self, body: RepoNameBody) -> ApiResult<Response> {
-        self.add_named_repo(&body.name, body.divided).or_status(400)?;
+        self.add_named_repo(&body.name).or_status(400)?;
         self.state_reply()
     }
 
     /// Renames the repository `kind` to the name in the body and returns the new state.
     pub(crate) fn rename_repo(&self, kind: &str, body: RepoNameBody) -> ApiResult<Response> {
-        self.rename_named_repo(kind, &body.name, body.divided).or_status(400)?;
+        self.rename_named_repo(kind, &body.name).or_status(400)?;
         self.state_reply()
     }
 
@@ -44,7 +43,7 @@ impl Server {
 }
 
 impl Server {
-    fn add_named_repo(&self, raw: &str, divided: bool) -> Result<()> {
+    fn add_named_repo(&self, raw: &str) -> Result<()> {
         let (name, id) = repo_name(raw)?;
         let snap = self.load()?;
         if let Some(title) = taken(&snap, &id, "") {
@@ -54,7 +53,6 @@ impl Server {
         snap.repos.push(console::Repo {
             kind: id.clone(),
             name,
-            divided,
             ..Default::default()
         });
         self.persist_repos(snap)?;
@@ -62,7 +60,7 @@ impl Server {
     }
 
     /// Changes the display name. The id assigned when the repository was created stays.
-    fn rename_named_repo(&self, kind: &str, raw: &str, divided: bool) -> Result<()> {
+    fn rename_named_repo(&self, kind: &str, raw: &str) -> Result<()> {
         let kind = require_editable(kind)?;
         let (name, _) = repo_name(raw)?;
         let mut snap = self.load()?;
@@ -72,10 +70,6 @@ impl Server {
         for repo in snap.repos.iter_mut() {
             if repo.kind == kind {
                 repo.name = name.clone();
-                repo.divided = divided;
-                if !divided {
-                    repo.services.clear();
-                }
             }
         }
         self.persist_repos(snap)?;

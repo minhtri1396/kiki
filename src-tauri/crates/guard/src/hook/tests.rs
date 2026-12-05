@@ -95,6 +95,18 @@ fn reduce_keeps_decision_fields_and_truncates_long_text() {
 }
 
 #[test]
+fn reduce_keeps_the_end_of_the_assistant_reply() {
+    let raw = format!(
+        r#"{{"lastAssistantMessage":"{}===== QUESTIONS =====\nQ: Index\nHow should I continue?\nA: choice\n- Read files\n===== END QUESTIONS ====="}}"#,
+        "x".repeat(9000)
+    );
+    let kept: Value = serde_json::from_slice(&reduce(raw.as_bytes())).unwrap();
+    let message = kept["lastAssistantMessage"].as_str().unwrap();
+    assert!(message.contains("===== END QUESTIONS ====="), "message = {message}");
+    assert!(message.len() <= 8000, "len = {}", message.len());
+}
+
+#[test]
 fn gate_posts_the_reduced_payload_with_the_tool_id() {
     let home_dir = tmp();
     let home = p(&home_dir);

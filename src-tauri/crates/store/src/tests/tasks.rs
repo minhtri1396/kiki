@@ -268,3 +268,24 @@ fn legacy_numeric_task_id_stays() {
         created.id
     );
 }
+
+#[test]
+fn task_worktree_ids_are_replaced_and_removed_with_the_task() {
+    let (_dir, db) = open_task_store();
+    let created = db
+        .create_task(TaskInput {
+            name: "Ship".into(),
+            description: "Add it.".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    db.save_task_worktree(&created.id, "document", "id:wt-docs").unwrap();
+    db.save_task_worktree(&created.id, " backend ", "wt-backend").unwrap();
+    db.save_task_worktree(&created.id, "document", "wt-docs-2").unwrap();
+    assert_eq!(
+        db.task_worktrees(&created.id).unwrap(),
+        vec!["wt-backend".to_string(), "wt-docs-2".to_string()]
+    );
+    db.delete_task(&created.id).unwrap();
+    assert!(db.task_worktrees(&created.id).unwrap().is_empty());
+}

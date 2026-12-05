@@ -27,7 +27,8 @@ impl Server {
         if handle.is_empty() {
             return Err(store::TaskError::new("Orca did not return a terminal for the agent.").into());
         }
-        self.store.save_task_run(&prep.task_id, &prep.agent.id, &handle)
+        self.store.save_task_run(&prep.task_id, &prep.agent.id, &handle)?;
+        self.store.open_run_turn(&prep.task_id, &prep.agent.id, &prep.note)
     }
 
     /// Types the user's answer into the terminal of an agent that waits for review and sends it back to work.
@@ -48,7 +49,7 @@ impl Server {
             .send_text(&ctx.with_timeout(REPLY_TIMEOUT), &run.terminal, text)
             .map_err(|err| ApiError::from_anyhow(502, &err))?;
         self.store
-            .resume_agent(task_id, agent_id)
+            .resume_agent(task_id, agent_id, text)
             .map_err(|err| task_error(&err))
     }
 

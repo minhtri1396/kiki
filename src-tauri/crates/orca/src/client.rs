@@ -3,7 +3,7 @@
 
 use crate::backend::Backend;
 use crate::cleanup::{Cleanup, TaskScope};
-use crate::launch::{FeatureSpec, LaunchSpec, Launcher};
+use crate::launch::{FeatureSpec, LaunchSpec, Launcher, TaskWorktree};
 use crate::terminal::{TerminalView, Terminals};
 use crate::transport::{FnTransport, RuntimeFn, RuntimeTransport, SocketTransport};
 use anyhow::Result;
@@ -48,7 +48,13 @@ impl Client {
     }
 
     /// Opens one repository in its Orca project and returns the task worktree created from that git repo.
-    pub fn ensure_task_worktree(&self, ctx: &Ctx, root: &str, project: &str, feature: &FeatureSpec) -> Result<String> {
+    pub fn ensure_task_worktree(
+        &self,
+        ctx: &Ctx,
+        root: &str,
+        project: &str,
+        feature: &FeatureSpec,
+    ) -> Result<TaskWorktree> {
         Launcher::new(self).ensure_task_worktree(ctx, root, project, feature)
     }
 

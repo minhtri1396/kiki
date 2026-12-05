@@ -41,6 +41,8 @@ const KEPT_FIELDS: &[&str] = &[
     "notebook_path",
     "paths",
     "files",
+    "lastAssistantMessage",
+    "last_assistant_message",
 ];
 
 /// Keeps the fields the guardrail decides on and drops file contents and prompts.
@@ -70,11 +72,31 @@ fn copy_fields(dst: &mut Map<String, Value>, src: &Map<String, Value>) {
             continue;
         };
         let value = match value {
+            Value::String(text) if text.len() > MAX_TEXT_BYTES && is_reply(key) => {
+                Value::String(tail_bytes(text, MAX_TEXT_BYTES))
+            }
             Value::String(text) if text.len() > MAX_TEXT_BYTES => Value::String(truncate_bytes(text, MAX_TEXT_BYTES)),
             other => other.clone(),
         };
         dst.insert(key.to_string(), value);
     }
+}
+
+/// The assistant reply is kept from the end, so a questions block after a long answer still arrives.
+fn is_reply(key: &str) -> bool {
+    key == "lastAssistantMessage" || key == "last_assistant_message"
+}
+
+/// The last `n` bytes of `text`, starting on a character boundary.
+fn tail_bytes(text: &str, n: usize) -> String {
+    if text.len() <= n {
+        return text.to_string();
+    }
+    let mut start = text.len() - n;
+    while start < text.len() && !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..].to_string()
 }
 
 /// The first `n` bytes of `text`. A cut inside a multi-byte character turns each broken byte into U+FFFD,

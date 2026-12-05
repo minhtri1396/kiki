@@ -477,10 +477,6 @@ function openRepoName(kind) {
   save.textContent = kind ? "Rename" : "Add";
   save.disabled = false;
   input.value = kind ? repoTitle(kind) : "";
-  const repo = kind && state.data ? state.data.repos.find((item) => item.kind === kind) : null;
-  const divided = document.querySelector("#repo-name-divided");
-  divided.checked = !!(repo && repo.divided);
-  document.querySelector("#repo-name-divided-note").hidden = !divided.checked;
   error.hidden = true;
   dialog.showModal();
   input.focus();
@@ -525,10 +521,7 @@ async function saveRepoName() {
     const data = await api(creating ? "/api/repos" : "/api/repos/" + encodeURIComponent(current), {
       method: creating ? "POST" : "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: input.value,
-        divided: document.querySelector("#repo-name-divided").checked,
-      }),
+      body: JSON.stringify({ name: input.value }),
     });
     dialog.close();
     render(data);
@@ -1621,27 +1614,33 @@ function sameNames(left, right) {
   return a.length === b.length && a.every((name, index) => name === b[index]);
 }
 
-function repoDividedBox(kind) {
-  return document.querySelector(`#panel-repos [data-repo-divided="${CSS.escape(kind)}"]`);
+function repoServiceTags(kind) {
+  return document.querySelector(`#panel-repos [data-services="${CSS.escape(kind)}"]`);
+}
+
+function repoServiceNames(kind, pressedOnly) {
+  const tags = repoServiceTags(kind);
+  if (!tags) return null;
+  const selector = pressedOnly ? "button[aria-pressed='true']" : "button";
+  return [...tags.querySelectorAll(selector)].map((item) => item.dataset.name);
 }
 
 function reposDirty() {
   if (!state.data) return false;
   for (const repo of state.data.repos) {
-    const box = repoDividedBox(repo.kind);
-    if (!box) return false;
-    if (box.checked !== !!repo.divided) return true;
+    const found = repoServiceNames(repo.kind, false);
+    if (!found) return false;
     const guideList = document.querySelector(`#panel-repos [data-repo-guide-list="${CSS.escape(repo.kind)}"]`);
     if (guideList && !sameGuideList(guideValues(guideList), repo.guides || [])) return true;
-    if (!box.checked) continue;
-    const tags = document.querySelector(`#panel-repos [data-services="${CSS.escape(repo.kind)}"]`);
-    if (!tags) return false;
-    const selected = [...tags.querySelectorAll("button[aria-pressed='true']")].map((item) => item.dataset.name);
+    const divided = found.length > 0;
+    if (divided !== !!repo.divided) return true;
+    if (!divided) continue;
+    const selected = repoServiceNames(repo.kind, true) || [];
     if (!sameNames(selected, repo.services || [])) return true;
     for (const service of selected) {
       const saved = (repo.serviceGuides || []).find((row) => row.service === service);
-      const sharedBox = document.querySelector(`#panel-repos [data-service-guide-shared="${CSS.escape(repo.kind)}"][data-guide-service="${CSS.escape(service)}"]`);
-      const shared = !sharedBox || sharedBox.checked;
+      const ownBox = document.querySelector(`#panel-repos [data-service-guide-own="${CSS.escape(repo.kind)}"][data-guide-service="${CSS.escape(service)}"]`);
+      const shared = !ownBox || !ownBox.checked;
       const savedShared = saved ? !!saved.shared : true;
       if (shared !== savedShared) return true;
       if (shared) continue;
@@ -1671,12 +1670,12 @@ function collectedGuides(repo) {
     };
   }
   const guides = guideValues(list);
-  const box = repoDividedBox(repo.kind);
-  if (!box || !box.checked) return { guides, serviceGuides: [] };
-  const services = [...document.querySelectorAll(`#panel-repos [data-services="${CSS.escape(repo.kind)}"] button[aria-pressed="true"]`)].map((item) => item.dataset.name);
+  const found = repoServiceNames(repo.kind, false);
+  if (!found || !found.length) return { guides, serviceGuides: [] };
+  const services = repoServiceNames(repo.kind, true) || [];
   const serviceGuides = services.map((service) => {
-    const sharedBox = document.querySelector(`#panel-repos [data-service-guide-shared="${CSS.escape(repo.kind)}"][data-guide-service="${CSS.escape(service)}"]`);
-    const shared = !sharedBox || sharedBox.checked;
+    const ownBox = document.querySelector(`#panel-repos [data-service-guide-own="${CSS.escape(repo.kind)}"][data-guide-service="${CSS.escape(service)}"]`);
+    const shared = !ownBox || !ownBox.checked;
     const own = document.querySelector(`#panel-repos [data-service-guide-list="${CSS.escape(repo.kind)}"][data-guide-service="${CSS.escape(service)}"]`);
     return { service, shared, guides: shared ? [] : guideValues(own) };
   });
@@ -2203,27 +2202,40 @@ function field(label, type, id, value) {
   return wrap;
 }
 
-function fillServiceTags(tags, note, available, selected) {
+function fillServiceTags(tags, note, available, selected, message) {
   if (!tags || !note) return;
-  const chosen = new Set(selected);
-  const names = [...available];
-  for (const name of selected) {
-    if (!names.includes(name)) names.push(name);
+  const names = [];
+  for (const name of available) {
+    if (name && !names.includes(name)) names.push(name);
   }
+  const chosen = new Set(selected.filter((name) => names.includes(name)));
   tags.replaceChildren();
+  note.hidden = false;
   if (!names.length) {
-    note.textContent = "No Nx projects in this folder.";
+    note.textContent = message || "No Nx projects in this folder.";
     return;
   }
-  note.textContent = "Select the Nx projects agents should use.";
+  note.textContent = message || "Select the Nx projects agents should use.";
   for (const name of names) {
     const button = el("button", "tag", name);
     button.type = "button";
     button.dataset.name = name;
     button.setAttribute("aria-pressed", chosen.has(name) ? "true" : "false");
-    if (!available.includes(name)) button.classList.add("missing");
     tags.append(button);
   }
+}
+
+function serviceChangeNote(before, found) {
+  const added = found.filter((name) => !before.includes(name));
+  const removed = before.filter((name) => !found.includes(name));
+  if (!added.length && !removed.length) {
+    return found.length ? "No services were added or removed." : "No Nx projects in this folder.";
+  }
+  const parts = [];
+  if (added.length) parts.push("Added " + added.join(", ") + ".");
+  if (removed.length) parts.push("Removed " + removed.join(", ") + ".");
+  if (!found.length) parts.push("No Nx projects in this folder.");
+  return parts.join(" ");
 }
 
 function indexLabel(index) {
@@ -2308,24 +2320,23 @@ function repoFolderSection(repo) {
 
 function repoServicesSection(repo) {
   const section = el("div", "services");
-  const choice = el("label", "check-line");
-  const box = el("input");
-  box.type = "checkbox";
-  box.dataset.repoDivided = repo.kind;
-  box.checked = !!repo.divided;
-  choice.append(box, el("span", "", "This repository is divided into services"));
-  section.append(choice);
+  section.dataset.repoServices = repo.kind;
+  const check = el("button", "", "Check services");
+  check.type = "button";
+  check.dataset.checkServices = repo.kind;
   const body = el("div", "repo-services-body");
   body.dataset.repoServicesBody = repo.kind;
-  body.hidden = !repo.divided;
+  const found = repo.available || [];
+  body.hidden = !found.length;
   body.append(el("p", "hint", "KIKI finds services in this repository with Nx."));
   const tags = el("div", "service-tags");
   tags.dataset.services = repo.kind;
+  body.append(tags);
   const note = el("p", "hint", "");
   note.dataset.serviceNote = repo.kind;
-  body.append(tags, note);
-  section.append(body);
-  if (repo.divided) paintRepoServices(section, repo);
+  note.hidden = true;
+  section.append(check, body, note);
+  if (found.length) paintRepoServices(section, repo);
   return section;
 }
 
@@ -2368,8 +2379,6 @@ function paintServiceGuides(section, repo) {
   const host = section.querySelector("[data-service-guides]");
   if (!host) return;
   const kind = repo.kind;
-  const divided = repoDividedBox(kind);
-  const on = divided ? divided.checked : !!repo.divided;
   const tags = section.closest(".repo-folder") && section.closest(".repo-folder").querySelector("[data-services]");
   const selected = tags
     ? [...tags.querySelectorAll("button[aria-pressed='true']")].map((item) => item.dataset.name)
@@ -2377,19 +2386,19 @@ function paintServiceGuides(section, repo) {
   const previous = new Map();
   for (const block of host.querySelectorAll("[data-service-guide]")) {
     const service = block.dataset.serviceGuide;
-    const shared = block.querySelector("[data-service-guide-shared]");
+    const ownBox = block.querySelector("[data-service-guide-own]");
     previous.set(service, {
-      shared: !shared || shared.checked,
+      shared: !ownBox || !ownBox.checked,
       names: [...block.querySelectorAll("input[data-guide-name]")].map((input) => input.value),
     });
   }
   host.replaceChildren();
-  if (!on || !selected.length) {
+  if (!selected.length) {
     host.hidden = true;
     return;
   }
   host.hidden = false;
-  host.append(el("p", "hint", "Each selected service can use the repository guide files, or its own."));
+  host.append(el("p", "hint", "Selected services use these guide files. Tick a service to choose its own."));
   for (const service of selected) {
     const saved = (repo.serviceGuides || []).find((row) => row.service === service);
     const draft = previous.get(service);
@@ -2405,10 +2414,10 @@ function serviceGuideBlock(kind, service, shared, names) {
   const choice = el("label", "check-line");
   const box = el("input");
   box.type = "checkbox";
-  box.dataset.serviceGuideShared = kind;
+  box.dataset.serviceGuideOwn = kind;
   box.dataset.guideService = service;
-  box.checked = shared;
-  choice.append(box, el("span", "", service + " uses the repository guide files"));
+  box.checked = !shared;
+  choice.append(box, el("span", "", service + " uses its own guide files"));
   const own = el("div", "service-guide-own");
   own.hidden = shared;
   const list = el("div", "guide-list");
@@ -2442,42 +2451,94 @@ function paintRepoServices(section, repo) {
   fillServiceTags(tags, note, repo.available || [], repo.services || []);
 }
 
-async function toggleRepoDivided(box) {
-  const kind = box.dataset.repoDivided;
-  const section = box.closest(".services");
-  const body = section && section.querySelector("[data-repo-services-body]");
-  if (body) body.hidden = !box.checked;
-  if (box.checked && section) await loadRepoServices(kind, section);
-  refreshServiceGuides(kind);
+const repoServiceScan = new Map();
+
+async function checkAllRepoServices() {
+  const kinds = [...document.querySelectorAll("#panel-repos [data-check-services]")].map((button) => button.dataset.checkServices);
+  await Promise.all(kinds.map((kind) => checkRepoServices(kind, "enter")));
+}
+
+async function checkRepoServices(kind, mode) {
+  const button = document.querySelector(`#panel-repos [data-check-services="${CSS.escape(kind)}"]`);
+  const section = button && button.closest(".services");
+  if (!section) return;
+  await loadRepoServices(kind, section, mode === "enter" ? "enter" : "button");
   syncSave();
 }
 
-async function loadRepoServices(kind, section) {
+async function loadRepoServices(kind, section, mode) {
   const tags = section.querySelector("[data-services]");
   const note = section.querySelector("[data-service-note]");
   if (!tags || !note) return;
+  const token = (repoServiceScan.get(kind) || 0) + 1;
+  repoServiceScan.set(kind, token);
+  const button = section.querySelector("[data-check-services]");
+  if (mode === "button" && button) {
+    button.disabled = true;
+    button.classList.add("busy");
+  }
   const input = document.querySelector(`#panel-repos [data-repo-folder="${CSS.escape(kind)}"]`);
   const folder = input ? input.value.trim() : "";
+  const before = [...tags.querySelectorAll("button")].map((item) => item.dataset.name);
+  const pressed = [...tags.querySelectorAll("button[aria-pressed='true']")].map((item) => item.dataset.name);
   if (!folder) {
-    note.textContent = "Set a folder before services can be found.";
     tags.replaceChildren();
+    const body = section.querySelector("[data-repo-services-body]");
+    if (body) body.hidden = true;
+    if (mode === "button") {
+      note.hidden = false;
+      note.textContent = "Set a folder before services can be found.";
+    } else {
+      note.hidden = true;
+      note.textContent = "";
+    }
+    refreshServiceGuides(kind);
+    if (mode === "button" && button && repoServiceScan.get(kind) === token) {
+      button.disabled = false;
+      button.classList.remove("busy");
+    }
     return;
   }
-  note.textContent = "Looking for Nx projects…";
+  if (mode === "button") {
+    note.hidden = false;
+    note.textContent = "Looking for Nx projects…";
+  }
   try {
     const data = await api("/api/repos/services", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ folder }),
     });
+    if (repoServiceScan.get(kind) !== token || !section.isConnected) return;
+    const found = data.services || [];
     const repo = (state.data.repos || []).find((item) => item.kind === kind);
-    const pressed = [...tags.querySelectorAll("button[aria-pressed='true']")].map((item) => item.dataset.name);
     const chosen = pressed.length ? pressed : ((repo && repo.services) || []);
-    fillServiceTags(tags, note, data.services || [], chosen);
+    const body = section.querySelector("[data-repo-services-body]");
+    if (body) body.hidden = !found.length;
+    const changed = serviceChangeNote(before, found);
+    const quiet = changed === "No services were added or removed." || changed === "No Nx projects in this folder.";
+    const message = mode === "button" || !quiet ? changed : "";
+    fillServiceTags(tags, note, found, chosen, message);
+    if (mode === "enter" && quiet) {
+      if (found.length) note.textContent = "Select the Nx projects agents should use.";
+      else {
+        note.hidden = true;
+        note.textContent = "";
+      }
+    }
     refreshServiceGuides(kind);
   } catch (error) {
+    if (repoServiceScan.get(kind) !== token || !section.isConnected) return;
+    note.hidden = false;
     note.textContent = error.message;
     tags.replaceChildren();
+    const body = section.querySelector("[data-repo-services-body]");
+    if (body) body.hidden = true;
+  } finally {
+    if (mode === "button" && button && button.isConnected && repoServiceScan.get(kind) === token) {
+      button.disabled = false;
+      button.classList.remove("busy");
+    }
   }
 }
 
@@ -3917,7 +3978,10 @@ function showTab(name) {
   document.querySelector("#panel-templates").hidden = name !== "templates";
   document.querySelector("#panel-repos").hidden = name !== "repos";
   document.querySelector("#panel-workflow").hidden = name !== "workflow";
-  if (enterRepos) checkIndexes();
+  if (enterRepos) {
+    checkIndexes();
+    checkAllRepoServices();
+  }
   if (enterTeam) refreshTeamShare();
   if (enterTemplates) loadTemplates();
   if (name === "workflow") requestAnimationFrame(() => layoutWorkflow(pageWorkflow));
@@ -4208,8 +4272,8 @@ function collect() {
     generateTool: document.querySelector("#generate-tool").value,
     generateModel: document.querySelector("#generate-model").value,
     repos: state.data.repos.map((repo) => {
-      const box = repoDividedBox(repo.kind);
-      if (!box) {
+      const found = repoServiceNames(repo.kind, false);
+      if (!found) {
         const kept = collectedGuides(repo);
         return {
           kind: repo.kind,
@@ -4220,10 +4284,8 @@ function collect() {
           serviceGuides: kept.serviceGuides,
         };
       }
-      const divided = box.checked;
-      const services = divided
-        ? [...document.querySelectorAll(`#panel-repos [data-services="${CSS.escape(repo.kind)}"] button[aria-pressed="true"]`)].map((item) => item.dataset.name)
-        : [];
+      const divided = found.length > 0;
+      const services = divided ? (repoServiceNames(repo.kind, true) || []) : [];
       const guides = collectedGuides(repo);
       return { kind: repo.kind, folder: repo.folder, divided, services, guides: guides.guides, serviceGuides: guides.serviceGuides };
     }),
@@ -8170,6 +8232,18 @@ document.body.addEventListener("click", (event) => {
     for (const panel of document.querySelectorAll("#task-dialog [data-task-panel]")) {
       panel.hidden = panel.dataset.taskPanel !== id;
     }
+    const task = taskById(state.taskId);
+    const run = task && (task.runs || []).find((item) => item.agentId === id);
+    markTaskOutputSeen(state.taskId, id, run);
+    const agent = task && (task.agents || []).find((item) => item.agentId === id);
+    const label = task ? taskAttention(agent && agent.status, run, task.id) : "";
+    const dot = taskTab.querySelector(".task-attention");
+    if (!label && dot) dot.remove();
+    else if (label && dot) {
+      dot.title = label;
+      dot.setAttribute("aria-label", label);
+    }
+    if (task) paintTaskCardAttention(task);
     return;
   }
   const taskApprove = event.target.closest("[data-task-approve]");
@@ -8351,6 +8425,11 @@ document.body.addEventListener("click", (event) => {
     collabToggle.setAttribute("aria-pressed", on ? "true" : "false");
     return;
   }
+  const checkServices = event.target.closest("[data-check-services]");
+  if (checkServices) {
+    checkRepoServices(checkServices.dataset.checkServices, "button");
+    return;
+  }
   const tag = event.target.closest(".service-tags button");
   if (tag) {
     tag.setAttribute("aria-pressed", tag.getAttribute("aria-pressed") === "true" ? "false" : "true");
@@ -8462,18 +8541,10 @@ document.body.addEventListener("focusout", (event) => {
 });
 
 document.body.addEventListener("change", (event) => {
-  if (event.target.id === "repo-name-divided") {
-    document.querySelector("#repo-name-divided-note").hidden = !event.target.checked;
-    return;
-  }
-  if (event.target.matches("[data-repo-divided]")) {
-    toggleRepoDivided(event.target);
-    return;
-  }
-  if (event.target.matches("[data-service-guide-shared]")) {
+  if (event.target.matches("[data-service-guide-own]")) {
     const block = event.target.closest("[data-service-guide]");
     const own = block && block.querySelector(".service-guide-own");
-    if (own) own.hidden = event.target.checked;
+    if (own) own.hidden = !event.target.checked;
     syncSave();
     return;
   }
@@ -8825,6 +8896,10 @@ document.querySelector("#task-dialog").addEventListener("click", (event) => {
 });
 
 document.querySelector("#task-dialog").addEventListener("cancel", (event) => {
+  if (document.querySelector("#task-dialog").classList.contains("is-busy")) {
+    event.preventDefault();
+    return;
+  }
   if (!taskGroupMenuOpen()) return;
   event.preventDefault();
   setTaskGroupMenu(false);
@@ -8879,13 +8954,6 @@ let taskSuppressClick = false;
 let taskDragging = false;
 let taskSyncTimer = 0;
 let taskSyncGeneration = 0;
-
-function orcaMark(run) {
-  if (!run) return null;
-  if (run.status === "idle" || run.status === "exited") return { label: "Finished", badge: "ok" };
-  if (run.status === "running") return { label: "Running", badge: "warn" };
-  return { label: "Checking", badge: "" };
-}
 
 function taskLogText(run) {
   const text = String((run && run.log) || "").trim();
@@ -8958,8 +9026,31 @@ function paintTaskColumn(column) {
   node.className = "badge" + (tone ? " " + tone : "");
 }
 
+function paintTaskCardAttention(task) {
+  const card = document.querySelector(`[data-task="${CSS.escape(task.id)}"]`);
+  const top = card && card.querySelector(".task-card-top");
+  if (!top) return;
+  const label = taskCardAttention(task);
+  const dot = top.querySelector(".task-attention");
+  if (!label) {
+    if (dot) dot.remove();
+    return;
+  }
+  if (!dot) {
+    top.append(taskAttentionDot(label));
+    return;
+  }
+  dot.title = label;
+  dot.setAttribute("aria-label", label);
+}
+
 function paintTaskLogs(task) {
   const runs = new Map((task.runs || []).map((run) => [run.agentId, run]));
+  const dialog = document.querySelector("#task-dialog");
+  if (dialog && dialog.open && state.taskId === task.id) {
+    const selected = dialog.querySelector('[data-task-tab][aria-selected="true"]');
+    if (selected) markTaskOutputSeen(task.id, selected.dataset.taskTab, runs.get(selected.dataset.taskTab));
+  }
   for (const agent of task.agents || []) {
     const run = runs.get(agent.agentId) || null;
     const selector = CSS.escape(agent.agentId);
@@ -8969,24 +9060,31 @@ function paintTaskLogs(task) {
       host = row && row.closest(".feature-agent");
     }
     if (!host) continue;
-    let node = host.querySelector(`[data-task-log="${selector}"]`);
-    if (run) {
+    if (host.dataset.taskPanel) {
+      paintTaskThread(host, agent.agentId, agent.status, run);
+    } else if (run) {
+      let node = host.querySelector(`[data-task-log="${selector}"]`);
       if (!node) host.append(taskLogNode(run, agent.agentId));
       else node.textContent = taskLogText(run);
     }
-    const tabBadge = document.querySelector(`#task-dialog [data-task-tab-state="${selector}"]`);
+    const tab = document.querySelector(`#task-dialog [data-task-tab="${selector}"]`);
+    const attention = taskAttention(agent.status, run, task.id);
+    const dot = tab && tab.querySelector(".task-attention");
+    if (tab && attention && !dot) tab.append(taskAttentionDot(attention));
+    if (tab && attention && dot) {
+      dot.title = attention;
+      dot.setAttribute("aria-label", attention);
+    }
+    if (dot && !attention) dot.remove();
     const badge = host.querySelector(`[data-task-state="${selector}"]`);
     if (badge) {
       const status = taskStatus(agent.status);
       badge.className = "badge" + (status.badge ? " " + status.badge : "");
       badge.textContent = status.label;
-      if (tabBadge) {
-        tabBadge.className = badge.className;
-        tabBadge.textContent = status.label;
-      }
     }
     const key = followKey(agent, run);
     const follow = host.querySelector(`[data-task-follow="${selector}"]`);
+    if (host.dataset.taskPanel) continue;
     if (agent.status !== "review") {
       if (follow) follow.remove();
       continue;
@@ -8997,7 +9095,49 @@ function paintTaskLogs(task) {
     if (follow) follow.replaceWith(next);
     else host.append(next);
   }
+  paintTaskCardAttention(task);
 }
+
+/** A choice the user fills in when none of the agent's options fits. */
+function taskOtherAnswer(type, name) {
+  const wrap = el("div", "task-other");
+  const label = el("label", "task-choice");
+  const input = el("input");
+  input.type = type;
+  input.name = name;
+  input.dataset.taskOther = "true";
+  label.append(input, document.createTextNode(" Other"));
+  const area = el("textarea");
+  area.rows = 2;
+  area.placeholder = "Type your answer";
+  area.setAttribute("aria-label", "Other answer");
+  area.dataset.taskOtherText = "true";
+  wrap.append(label, area);
+  return wrap;
+}
+
+/** The selected options, plus the Other text when that choice is on. Null when Other is on and empty. */
+function taskChoiceAnswer(item) {
+  const picked = Array.from(item.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked'))
+    .filter((box) => box.dataset.taskOther !== "true")
+    .map((box) => box.value.trim())
+    .filter(Boolean);
+  const other = item.querySelector("[data-task-other]");
+  if (!other) return picked.join("; ");
+  const typed = other.checked
+    ? (item.querySelector("[data-task-other-text]")?.value || "").trim().replace(/\s*\n\s*/g, " ")
+    : "";
+  if (other.checked && !typed && !picked.length) return null;
+  if (typed) picked.push(typed);
+  return picked.join("; ");
+}
+
+document.body.addEventListener("change", (event) => {
+  const input = event.target.closest("[data-task-other]");
+  if (!input || !input.checked) return;
+  const area = input.closest(".task-other")?.querySelector("[data-task-other-text]");
+  if (area) area.focus();
+});
 
 function taskAnswerText(agentId) {
   const host = document.querySelector(`#task-dialog [data-task-follow="${CSS.escape(agentId)}"]`);
@@ -9014,16 +9154,22 @@ function taskAnswerText(agentId) {
         else lines.push(item.dataset.taskQuestion + ": none");
         continue;
       }
-      const area = item.querySelector("textarea");
-      const picked = Array.from(item.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked'));
-      let value = picked.length ? picked.map((box) => box.value.trim()).join("; ") : (area ? area.value.trim() : "");
+      const area = item.querySelector("textarea:not([data-task-other-text])");
+      const choice = taskChoiceAnswer(item);
+      if (choice === null) return "";
+      let value = choice;
+      if (!value && area) value = area.value.trim();
       if (!value && item.dataset.taskOptional === "true") value = "none";
       if (!value) return "";
       lines.push(item.dataset.taskQuestion + ": " + value);
     }
     return ["Answers to your questions block:"].concat(lines).join("\n");
   }
-  const radios = host.querySelectorAll('input[type="radio"]');
+  const other = host.querySelector("[data-task-other]");
+  if (other && other.checked) {
+    return (host.querySelector("[data-task-other-text]")?.value || "").trim();
+  }
+  const radios = host.querySelectorAll('input[type="radio"]:not([data-task-other])');
   if (radios.length) {
     const chosen = host.querySelector('input[type="radio"]:checked');
     return chosen ? chosen.value : "";
@@ -9037,8 +9183,10 @@ async function sendTaskAgent(agentId, text, button, choosing) {
   if (!value) {
     const host = document.querySelector(`#task-dialog [data-task-follow="${CSS.escape(agentId)}"]`);
     const questions = host && host.querySelector("[data-task-question]");
+    const other = host && host.querySelector("[data-task-other]:checked");
     const radios = host && host.querySelector('input[type="radio"]');
-    taskError(choosing ? (questions ? "Answer every question." : (radios ? "Choose an answer." : "Enter an answer.")) : "Enter a comment.");
+    const missing = other ? "Enter an answer." : (questions ? "Answer every question." : (radios ? "Choose an answer." : "Enter an answer."));
+    taskError(choosing ? missing : "Enter a comment.");
     return;
   }
   if (!state.taskId) return;
@@ -9566,30 +9714,6 @@ function paintOrcaSend() {
   }
 }
 
-function taskSections(task) {
-  const assigned = new Map((task.agents || []).map((item) => [item.agentId, item.status || "pending"]));
-  const runs = new Map((task.runs || []).map((run) => [run.agentId, run]));
-  const sections = [];
-  const seen = new Set();
-  for (const group of groups(state.data.agents || [])) {
-    const rows = [];
-    for (const agent of group.agents) {
-      if (!assigned.has(agent.id)) continue;
-      seen.add(agent.id);
-      const status = taskStatus(assigned.get(agent.id));
-      rows.push({ id: agent.id, title: agent.title, status, run: runs.get(agent.id) || null });
-    }
-    if (rows.length) sections.push({ name: group.name, rows });
-  }
-  const missing = [];
-  for (const [id, raw] of assigned) {
-    if (seen.has(id)) continue;
-    missing.push({ id, title: id, status: taskStatus(raw), run: runs.get(id) || null });
-  }
-  if (missing.length) sections.push({ name: "", rows: missing });
-  return sections;
-}
-
 function renderTasks() {
   const panel = document.querySelector("#panel-tasks");
   if (!panel || !state.data) return;
@@ -9780,56 +9904,110 @@ function taskDateField(label, id, value) {
   return field;
 }
 
-/** Why an agent needs the user, or an empty text when it does not: a question to answer or a result to approve. */
-function taskAttention(row) {
-  const run = row.run;
-  if (!run || row.status.id !== "review") return "";
-  if ((run.askQuestions || []).length || run.askPrompt) return "Waiting for your answer";
-  if (taskRunResult(run) || taskRunExited(run)) return "Waiting for your approval";
+const TASK_SEEN_KEY = "kiki-task-seen";
+
+function taskSeenMap() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TASK_SEEN_KEY) || "{}");
+    return saved && typeof saved === "object" ? saved : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+/** The finished text on a run. A new reply or result changes this, so the orange dot comes back. */
+function taskOutputKey(run) {
+  const result = taskRunResult(run);
+  if (result) return "result\n" + result;
+  const sections = (run && run.sections) || [];
+  let reply = "";
+  for (const section of sections) {
+    const text = String((section && section.reply) || "").trim();
+    if (text) reply = text;
+  }
+  if (reply) return "reply\n" + reply;
+  if (taskRunExited(run)) return "exited";
   return "";
+}
+
+function taskOutputSeen(taskId, agentId, output) {
+  if (!output) return true;
+  return taskSeenMap()[taskId + "\n" + agentId] === output;
+}
+
+/** Remembers that this agent's current result was on screen. Returns true when that changed the dot. */
+function markTaskOutputSeen(taskId, agentId, run) {
+  const output = taskOutputKey(run);
+  if (!taskId || !agentId || !output) return false;
+  const map = taskSeenMap();
+  const key = taskId + "\n" + agentId;
+  if (map[key] === output) return false;
+  map[key] = output;
+  localStorage.setItem(TASK_SEEN_KEY, JSON.stringify(map));
+  return true;
+}
+
+/** Why an agent needs the user, or an empty text when it does not. A question stays until it is answered. A result stays until this tab has been opened. */
+function taskAttention(status, run, taskId) {
+  if (!run || taskStatus(status).id !== "review") return "";
+  if ((run.askQuestions || []).length || run.askPrompt) return "Waiting for your answer";
+  const output = taskOutputKey(run);
+  if (!output || taskOutputSeen(taskId, run.agentId, output)) return "";
+  return "New result";
+}
+
+/** The card dot: a question if any agent is asking, otherwise a result nobody has opened. */
+function taskCardAttention(task) {
+  const runs = new Map(((task && task.runs) || []).map((run) => [run.agentId, run]));
+  let result = "";
+  for (const agent of (task && task.agents) || []) {
+    const label = taskAttention(agent.status, runs.get(agent.agentId), task.id);
+    if (label === "Waiting for your answer") return label;
+    if (label) result = label;
+  }
+  return result;
+}
+
+function taskAttentionDot(label) {
+  const dot = el("span", "task-attention");
+  dot.title = label;
+  dot.setAttribute("role", "img");
+  dot.setAttribute("aria-label", label);
+  return dot;
+}
+
+function taskTicketKey(task) {
+  const group = task.groupId ? groupById(task.groupId) : null;
+  return String((group && group.epicKey) || task.epicKey || "").trim();
 }
 
 function taskCard(task) {
   const card = el("button", "card task-card");
   card.type = "button";
   card.dataset.task = String(task.id);
-  card.append(el("p", "task-id", task.id));
-  const heading = el("div", "task-card-title");
-  heading.append(el("h3", "", task.name));
-  card.append(heading);
+  const top = el("div", "task-card-top");
+  top.append(el("p", "task-id", task.id));
+  const attention = taskCardAttention(task);
+  if (attention) top.append(taskAttentionDot(attention));
+  card.append(top);
   if (task.groupId) {
     const group = groupById(task.groupId);
     const name = (group && group.name) || "";
-    const ticket = (group && group.epicKey) || task.epicKey || "";
-    const label = ["Group:", name, ticket].filter(Boolean).join(" ");
-    if (name || ticket) card.append(el("p", "hint", label));
+    if (name) card.append(el("p", "hint", "Group: " + name));
   }
+  const heading = el("div", "task-card-title");
+  heading.append(el("h3", "", task.name));
+  card.append(heading);
   card.append(el("p", task.description ? "summary" : "hint", task.description || "No description."));
-  const sections = taskSections(task);
-  if (!sections.length) card.append(el("p", "hint", "No agents are assigned."));
-  for (const section of sections) {
-    const block = el("div", "task-category");
-    block.append(el("h4", "", categoryLabel(section.name)));
-    for (const row of section.rows) {
-      const line = el("div", "task-agent");
-      const name = el("span", "task-agent-name", row.title);
-      const attention = taskAttention(row);
-      if (attention) {
-        const dot = el("span", "task-attention");
-        dot.title = attention;
-        dot.setAttribute("role", "img");
-        dot.setAttribute("aria-label", attention);
-        name.prepend(dot);
-      }
-      line.append(name);
-      const marks = el("span", "task-agent-marks");
-      const live = orcaMark(row.run);
-      if (live) marks.append(el("span", "badge " + live.badge, live.label));
-      marks.append(el("span", "badge" + (row.status.badge ? " " + row.status.badge : ""), row.status.label));
-      line.append(marks);
-      block.append(line);
-    }
-    card.append(block);
+  const ticket = taskTicketKey(task);
+  if (ticket) {
+    const foot = el("div", "task-card-foot");
+    const mark = el("span", "badge task-ticket", ticket);
+    mark.dataset.ticket = ticket;
+    mark.setAttribute("role", "link");
+    mark.setAttribute("aria-label", "Open " + ticket + " in Jira");
+    foot.append(mark);
+    card.append(foot);
   }
   return card;
 }
@@ -9927,6 +10105,7 @@ function taskQuestionItem(agentId, question, index) {
       label.append(input, document.createTextNode(" " + option));
       item.append(label);
     }
+    item.append(taskOtherAnswer(multi ? "checkbox" : "radio", "ask-" + agentId + "-" + index));
   } else {
     const area = el("textarea");
     area.rows = 2;
@@ -9967,7 +10146,7 @@ function taskFollowFooter(...buttons) {
   return footer;
 }
 
-function taskFollowup(agentId, run, locked) {
+function taskFollowup(agentId, run) {
   const box = el("div", "task-followup");
   box.dataset.taskFollow = agentId;
   const questions = (run && run.askQuestions) || [];
@@ -9991,6 +10170,7 @@ function taskFollowup(agentId, run, locked) {
         label.append(input, document.createTextNode(" " + option));
         ask.append(label);
       }
+      ask.append(taskOtherAnswer("radio", "ask-" + agentId));
     } else {
       const area = el("textarea");
       area.dataset.taskAnswer = agentId;
@@ -10009,8 +10189,8 @@ function taskFollowup(agentId, run, locked) {
     done.append(taskFollowFooter(taskFollowButton("Approve", "taskApprove", agentId, true)));
     box.append(done);
   }
-  if (!locked) {
-    const comment = taskFollowBox("task-comment", "Comments");
+  if (!asking) {
+    const comment = taskFollowBox("task-comment", "Continue");
     const area = el("textarea");
     area.dataset.taskComment = agentId;
     area.rows = 3;
@@ -10089,25 +10269,173 @@ function taskAgentRow(agent, status, on, run) {
   return row;
 }
 
+function sectionKey(section) {
+  const questions = (section && section.askQuestions) || [];
+  return [
+    section.state || "",
+    section.user || "",
+    section.askPrompt || "",
+    ((section && section.askOptions) || []).join("\n"),
+    JSON.stringify(questions),
+    section.result || "",
+    section.reply || "",
+  ].join("\u0001");
+}
+
+/** Turns saved on the run. A run from before turns were stored is shown as one turn from its current fields. */
+function taskViewSections(run, status) {
+  const saved = (run && run.sections) || [];
+  if (saved.length) return saved;
+  if (!run) return [];
+  const questions = run.askQuestions || [];
+  const asking = questions.length || run.askPrompt;
+  if (status === "review" || taskRunExited(run)) {
+    return [{
+      user: "",
+      state: asking ? "ask" : "done",
+      output: "",
+      askPrompt: run.askPrompt || "",
+      askOptions: run.askOptions || [],
+      askQuestions: questions,
+      result: run.result || "",
+      reply: "",
+    }];
+  }
+  return [{
+    user: "",
+    state: "working",
+    output: run.log || "",
+    askPrompt: "",
+    askOptions: [],
+    askQuestions: [],
+    result: "",
+    reply: "",
+  }];
+}
+
+function taskAskRead(section) {
+  const questions = section.askQuestions || [];
+  const ask = taskFollowBox("task-ask", questions.length ? "Questions from the agent" : "Question from the agent");
+  if (questions.length) {
+    for (const question of questions) {
+      const name = (question.prompt || "").trim() || "Question";
+      ask.append(el("p", "task-ask-prompt", name));
+      if ((question.detail || "").trim()) ask.append(el("p", "hint", question.detail.trim()));
+      for (const option of question.options || []) ask.append(el("p", "hint", option));
+    }
+  } else if ((section.askPrompt || "").trim()) {
+    ask.append(el("p", "task-ask-prompt", section.askPrompt.trim()));
+    for (const option of section.askOptions || []) ask.append(el("p", "hint", option));
+  }
+  return ask;
+}
+
+/** The agent's own message on a finished turn that has no question and no result block. */
+function taskReplyBox(section) {
+  const reply = String((section && section.reply) || "").trim();
+  if (!reply || section.state === "working") return null;
+  if (String(section.result || "").trim()) return null;
+  if ((section.askQuestions || []).length || String(section.askPrompt || "").trim()) return null;
+  const said = taskFollowBox("task-reply", "From the agent");
+  said.append(el("p", "task-done-text", reply));
+  return said;
+}
+
+function taskSectionNode(section, follow) {
+  const node = el("section", "task-section");
+  node.dataset.key = sectionKey(section);
+  if ((section.user || "").trim()) {
+    const you = taskFollowBox("task-you", "You");
+    you.append(el("p", "task-you-text", section.user.trim()));
+    node.append(you);
+  }
+  const reply = taskReplyBox(section);
+  if (follow) {
+    if (reply) node.append(reply);
+    node.append(follow);
+    return node;
+  }
+  if (section.state === "working") {
+    node.append(taskLogNode({ log: section.output }, ""));
+    return node;
+  }
+  if (section.state === "ask") {
+    node.append(taskAskRead(section));
+    return node;
+  }
+  if ((section.result || "").trim()) {
+    const done = taskFollowBox("task-done", "Result");
+    done.append(el("p", "task-done-text", section.result.trim()));
+    node.append(done);
+  } else if (reply) {
+    node.append(reply);
+  }
+  return node;
+}
+
+/** Draws the turns of one agent. A turn that is still reasoning shows its output. A finished turn shows its question or result. */
+function paintTaskThread(host, agentId, status, run) {
+  const selector = CSS.escape(agentId);
+  let thread = host.querySelector(`[data-task-thread="${selector}"]`);
+  if (!thread) {
+    thread = el("div", "task-sections");
+    thread.dataset.taskThread = agentId;
+    host.append(thread);
+  }
+  const sections = taskViewSections(run, status);
+  const keys = sections.map(sectionKey);
+  const nodes = [...thread.children];
+  const sameShape = nodes.length === sections.length && nodes.every((node, index) => node.dataset.key === keys[index]);
+  const last = sections[sections.length - 1];
+  const interactive = status === "review" && last && last.state !== "working";
+  const follow = thread.querySelector(`[data-task-follow="${selector}"]`);
+  const followKeyNow = followKey({ status }, run);
+  const followOk = interactive
+    ? !!(follow && follow.dataset.key === followKeyNow && nodes.length && follow.closest(".task-section") === nodes[nodes.length - 1])
+    : !follow;
+  const nearBottom = host.scrollHeight - host.scrollTop - host.clientHeight < 48;
+  if (sameShape && followOk) {
+    sections.forEach((section, index) => {
+      if (section.state !== "working") return;
+      const pre = nodes[index].querySelector(".task-log");
+      const text = taskLogText({ log: section.output });
+      if (pre && pre.textContent !== text) pre.textContent = text;
+    });
+  } else {
+    thread.replaceChildren(...sections.map((section, index) => {
+      const current = index === sections.length - 1;
+      let box = null;
+      if (current && interactive) {
+        if (follow && follow.dataset.key === followKeyNow) box = follow;
+        else {
+          box = taskFollowup(agentId, run);
+          box.dataset.key = followKeyNow;
+        }
+      }
+      return taskSectionNode(section, box);
+    }));
+  }
+  const hint = host.querySelector(`[data-task-wait="${selector}"]`);
+  if (hint) hint.remove();
+  for (const stray of host.querySelectorAll(`[data-task-follow="${selector}"]`)) {
+    if (!thread.contains(stray)) stray.remove();
+  }
+  const strayLog = host.querySelector(`[data-task-log="${selector}"]`);
+  if (strayLog && !thread.contains(strayLog)) strayLog.remove();
+  if (nearBottom) host.scrollTop = host.scrollHeight;
+}
+
 function taskAgentPanel(agent, status, run) {
   const panel = el("div", "task-agent-panel");
   panel.dataset.taskPanel = agent.id;
   panel.setAttribute("role", "tabpanel");
   const marks = el("div", "task-agent-marks");
-  const live = orcaMark(run);
-  if (live) marks.append(el("span", "badge " + live.badge, live.label));
   const statusInfo = taskStatus(status);
   const badge = el("span", "badge" + (statusInfo.badge ? " " + statusInfo.badge : ""), statusInfo.label);
   badge.dataset.taskState = agent.id;
   marks.append(badge);
   panel.append(marks);
-  if (run) panel.append(taskLogNode(run, agent.id));
-  else panel.append(el("p", "hint", "Waiting for output from Orca."));
-  if (status === "review") {
-    const follow = taskFollowup(agent.id, run, true);
-    follow.dataset.key = followKey({ status }, run);
-    panel.append(follow);
-  }
+  paintTaskThread(panel, agent.id, status, run);
   return panel;
 }
 
@@ -10120,16 +10448,14 @@ function renderStartedAgents(task) {
   (task.agents || []).forEach((item, index) => {
     const agent = agentById(item.agentId) || { id: item.agentId, title: item.agentId, enabled: true };
     const status = item.status || "pending";
-    const statusInfo = taskStatus(status);
     const tab = el("button", "task-tab");
     tab.type = "button";
     tab.dataset.taskTab = agent.id;
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-selected", index === 0 ? "true" : "false");
-    tab.append(document.createTextNode(agent.title + " "));
-    const mark = el("span", "badge" + (statusInfo.badge ? " " + statusInfo.badge : ""), statusInfo.label);
-    mark.dataset.taskTabState = agent.id;
-    tab.append(mark);
+    tab.append(document.createTextNode(agent.title));
+    const attention = taskAttention(status, runs.get(item.agentId), task.id);
+    if (attention) tab.append(taskAttentionDot(attention));
     tabs.append(tab);
     const panel = taskAgentPanel(agent, status, runs.get(item.agentId));
     panel.hidden = index !== 0;
@@ -10141,6 +10467,7 @@ function renderStartedAgents(task) {
 }
 
 function openTask(id) {
+  setTaskDialogBusy(false);
   const task = id ? taskById(id) : null;
   state.taskId = task ? task.id : "";
   const started = !!(task && task.started);
@@ -10161,7 +10488,10 @@ function openTask(id) {
   const list = document.querySelector("#task-agents");
   list.replaceChildren();
   if (started) {
+    const first = (task.agents || [])[0];
+    if (first) markTaskOutputSeen(task.id, first.agentId, runs.get(first.agentId));
     renderStartedAgents(task);
+    paintTaskCardAttention(task);
   } else {
     const seen = new Set();
     let home = 0;
@@ -10208,8 +10538,8 @@ function openTask(id) {
   result.classList.remove("error");
   const label = orchestratorLabel();
   document.querySelector("#task-lead").textContent = started
-    ? "This task is running in " + label + ". Each tab is one agent. Answer a question and submit it. Approve marks that agent Completed. When every agent is Completed, the task moves to Done."
-    : "Turn on the agents for this task. An agent also turns on the agents in its Agents Coordination, and those cannot be turned off on their own. They start first and wait for a request before they work. Start sends the name and description to the agents that are on, groups them in " + label + " by this group ID, and moves this task to In Progress. Kiki shows each agent's thinking and replies. When an agent asks a question or finishes, its status becomes Waiting for review. Approve marks that agent Completed. When every agent is Completed, the task moves to Done.";
+    ? "This task is running in " + label + ". Each tab is one agent and shows that agent's questions and result. Answer a question and submit it, or ask a finished agent to continue. Approve marks that agent Completed. When every agent is Completed, the task moves to Done."
+    : "Turn on the agents for this task. An agent also turns on the agents in its Agents Coordination, and those cannot be turned off on their own. They start first and wait for a request before they work. Start sends the name and description to the agents that are on, groups them in " + label + " by this group ID, and moves this task to In Progress. Kiki shows each agent's questions and result. When an agent asks a question or finishes, its status becomes Waiting for review. Approve marks that agent Completed. When every agent is Completed, the task moves to Done.";
   document.querySelector("#task-delete").hidden = !task;
   const go = document.querySelector("#task-go");
   const save = document.querySelector("#task-save");
@@ -10220,9 +10550,11 @@ function openTask(id) {
   save.disabled = false;
   fillTaskGroups(task ? task.groupId : "");
   syncTaskGroup();
-  document.querySelector("#task-dialog").showModal();
+  const dialog = document.querySelector("#task-dialog");
+  dialog.showModal();
   placeGenerateButtons();
   if (!started) name.focus();
+  else if (document.activeElement && document.activeElement.closest("#task-group-note")) dialog.focus();
 }
 
 async function openTaskPrompt(id) {
@@ -10297,13 +10629,30 @@ function confirmTaskDelete(task) {
   });
 }
 
+function setTaskDialogBusy(busy) {
+  const dialog = document.querySelector("#task-dialog");
+  dialog.classList.toggle("is-busy", busy);
+  if (busy) dialog.setAttribute("aria-busy", "true");
+  else dialog.removeAttribute("aria-busy");
+  const status = document.querySelector("#task-busy");
+  status.hidden = !busy;
+  for (const control of dialog.querySelectorAll("button, input, textarea, select")) {
+    if (busy) {
+      if (!control.hasAttribute("data-busy-lock")) control.dataset.busyLock = control.disabled ? "1" : "0";
+      control.disabled = true;
+    } else if (control.hasAttribute("data-busy-lock")) {
+      control.disabled = control.dataset.busyLock === "1";
+      control.removeAttribute("data-busy-lock");
+    }
+  }
+}
+
 async function deleteTask() {
   if (!state.taskId) return;
   const task = taskById(state.taskId);
   const confirmed = await confirmTaskDelete(task);
   if (!confirmed) return;
-  const button = document.querySelector("#task-delete");
-  button.disabled = true;
+  setTaskDialogBusy(true);
   try {
     await api("/api/tasks/" + state.taskId, { method: "DELETE" });
     forgetTask(state.taskId);
@@ -10311,9 +10660,8 @@ async function deleteTask() {
     document.querySelector("#task-dialog").close();
     banner("Deleted the task.");
   } catch (err) {
+    setTaskDialogBusy(false);
     taskError(err.message);
-  } finally {
-    button.disabled = false;
   }
 }
 
@@ -10540,6 +10888,7 @@ document.querySelector("#task-start-back").addEventListener("click", () => {
   document.querySelector("#task-start-dialog").close();
 });
 document.querySelector("#task-cancel").addEventListener("click", () => {
+  if (document.querySelector("#task-dialog").classList.contains("is-busy")) return;
   document.querySelector("#task-dialog").close();
 });
 document.querySelector("#task-save").addEventListener("click", () => {
@@ -10641,6 +10990,11 @@ document.querySelector("#panel-tasks").addEventListener("click", (event) => {
   }
   if (event.target.closest("#task-new")) {
     openTask("");
+    return;
+  }
+  const ticket = event.target.closest(".task-ticket");
+  if (ticket && ticket.dataset.ticket) {
+    openJiraTicket(ticket.dataset.ticket);
     return;
   }
   const card = event.target.closest("[data-task]");

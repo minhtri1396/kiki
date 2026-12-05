@@ -20,7 +20,7 @@ mod worktrees;
 
 pub use cleanup::TaskScope;
 pub use client::{Client, WorktreeFn};
-pub use launch::{launch_args, launch_args_in, FeatureSpec, LaunchBuilder, LaunchSpec};
+pub use launch::{launch_args, launch_args_in, FeatureSpec, LaunchBuilder, LaunchSpec, TaskWorktree};
 pub use names::{
     feature_branch, project_name, task_worktree_name, valid_branch_slug, valid_task_id, valid_ticket,
     workspace_folder_name, MAIN_WORKTREE_NAME,

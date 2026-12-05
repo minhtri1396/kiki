@@ -127,19 +127,17 @@ impl Server {
         let snap = self.load().or_status(500)?;
         self.store.save_repo_index(&snap, kind, repo.index).or_status(400)?;
         let snap = self.load().or_status(500)?;
-        let services: Vec<String> = repo.services.iter().map(|name| (*name).to_string()).collect();
+        let saved = snap.repo(kind).clone();
         let guides: Vec<String> = repo.guides.iter().map(|name| (*name).to_string()).collect();
-        let service_guides: Vec<console::ServiceGuides> = repo
-            .service_guides
-            .iter()
-            .map(|row| console::ServiceGuides {
-                service: row.service.to_string(),
-                shared: row.shared,
-                guides: Vec::new(),
-            })
-            .collect();
         self.store
-            .save_repo_layout(&snap, kind, repo.divided, &services, &guides, &service_guides)
+            .save_repo_layout(
+                &snap,
+                kind,
+                saved.divided,
+                &saved.services,
+                &guides,
+                &saved.service_guides,
+            )
             .or_status(400)?;
         Ok(())
     }

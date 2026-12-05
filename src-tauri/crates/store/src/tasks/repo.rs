@@ -157,6 +157,7 @@ impl<'a> TaskRepo<'a> {
         tx.execute("UPDATE tasks SET parent_id = '' WHERE parent_id = ?", params![id])?;
         tx.execute("DELETE FROM task_agents WHERE task_id = ?", params![id])?;
         tx.execute("DELETE FROM task_runs WHERE task_id = ?", params![id])?;
+        tx.execute("DELETE FROM task_worktrees WHERE task_id = ?", params![id])?;
         let n = tx.execute("DELETE FROM tasks WHERE id = ?", params![id])?;
         if n == 0 {
             // Dropping the transaction rolls it back.
@@ -164,6 +165,35 @@ impl<'a> TaskRepo<'a> {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Stores the Orca id of the worktree created for one repo of a task. Saving it again replaces the id.
+    pub(crate) fn save_worktree(&self, task_id: &str, repo: &str, orca_id: &str) -> Result<()> {
+        if !self.exists(task_id)? {
+            return Err(ErrTaskNotFound.into());
+        }
+        self.db.execute(
+            "INSERT INTO task_worktrees (task_id, repo, orca_id) VALUES (?, ?, ?)
+				ON CONFLICT(task_id, repo) DO UPDATE SET orca_id = excluded.orca_id",
+            params![task_id, repo, orca_id],
+        )?;
+        Ok(())
+    }
+
+    /// The Orca ids of the worktrees created for a task, one per repository.
+    pub(crate) fn worktree_ids(&self, task_id: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT orca_id FROM task_worktrees WHERE task_id = ? ORDER BY repo")?;
+        let mut rows = stmt.query(params![task_id])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id = text(row, 0)?;
+            if !id.trim().is_empty() {
+                out.push(id);
+            }
+        }
+        Ok(out)
     }
 
     pub(crate) fn set_branch(&self, id: &str, slug: &str, source: &str) -> Result<()> {
