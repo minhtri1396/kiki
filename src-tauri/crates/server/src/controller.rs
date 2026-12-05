@@ -24,6 +24,7 @@ pub fn build_router() -> Router<Server> {
     use crate::tasks::TaskController;
     use crate::team::TeamController;
     use crate::templates::TemplateController;
+    use crate::usage::UsageController;
 
     let mut router = Router::new();
     StateController::register(&mut router);
@@ -41,5 +42,6 @@ pub fn build_router() -> Router<Server> {
     GuardController::register(&mut router);
     TeamController::register(&mut router);
     TemplateController::register(&mut router);
+    UsageController::register(&mut router);
     router
 }

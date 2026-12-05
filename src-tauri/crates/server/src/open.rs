@@ -18,7 +18,7 @@ const INDEX_PAGES: [&str; 3] = [
 /// The page to open for `raw`, or an error when the console may not open it.
 pub(crate) fn index_page(raw: &str) -> Result<&str> {
     let page = raw.trim();
-    if !INDEX_PAGES.contains(&page) {
+    if !INDEX_PAGES.contains(&page) && !crate::usage::is_usage_page(page) {
         return Err(anyhow!("that page cannot be opened"));
     }
     Ok(page)

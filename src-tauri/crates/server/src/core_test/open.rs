@@ -26,6 +26,14 @@ fn page_command_opens_only_index_pages() {
         crate::open::index_page("https://obsidian.md/help/cli/../download").is_err(),
         "expected a rejected page"
     );
+    for tool in kiki_aitool::AiTool::ALL {
+        let page = crate::usage::usage_page(tool);
+        assert_eq!(crate::open::index_page(page).unwrap(), page);
+        assert!(
+            crate::open::index_page(&format!("{page}/extra")).is_err(),
+            "expected a rejected page"
+        );
+    }
 }
 
 #[test]

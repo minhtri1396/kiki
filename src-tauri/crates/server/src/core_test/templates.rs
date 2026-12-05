@@ -73,6 +73,89 @@ fn the_list_names_feature_implementation_and_asks_for_a_missing_token() {
             ("document", "obsidian"),
         ]
     );
+
+    let agents = list[0]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 9, "agents = {agents:?}");
+    let writer = agents
+        .iter()
+        .find(|agent| agent["id"] == "requirement_document")
+        .unwrap();
+    assert!(
+        writer["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "Feature description"),
+        "inputs = {}",
+        writer["inputs"]
+    );
+    assert!(
+        writer["outputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "Files"),
+        "outputs = {}",
+        writer["outputs"]
+    );
+    let repos = writer["repos"].as_array().unwrap();
+    assert!(
+        repos
+            .iter()
+            .any(|repo| repo["id"] == "document" && repo["name"] == "Document" && repo["readonly"] == false),
+        "repos = {repos:?}"
+    );
+    assert!(
+        repos.iter().any(|repo| {
+            repo["id"] == "backend"
+                && repo["name"] == "Backend"
+                && repo["readonly"] == true
+                && repo["detail"].as_str().unwrap_or("").contains("impact scope")
+        }),
+        "repos = {repos:?}"
+    );
+    assert!(writer["mcps"].as_array().unwrap().is_empty(), "writer mcps");
+    assert!(writer["tools"].as_array().unwrap().is_empty(), "writer tools");
+    let sends = writer["sends"].as_array().unwrap();
+    assert!(
+        sends.iter().any(|message| {
+            message["to"] == "requirement_designer" && message["send"].as_str().unwrap_or("").contains("design.html")
+        }),
+        "sends = {sends:?}"
+    );
+    let designer = agents
+        .iter()
+        .find(|agent| agent["id"] == "requirement_designer")
+        .unwrap();
+    assert!(designer["sends"].as_array().unwrap().is_empty(), "designer sends");
+    assert!(
+        designer["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "Requirement folder"),
+        "designer inputs = {}",
+        designer["inputs"]
+    );
+    let runner = agents.iter().find(|agent| agent["id"] == "backend_runner").unwrap();
+    assert_eq!(runner["sends"][0]["to"], "backend_reviewer");
+    assert!(runner["sends"][0]["maxLoops"].as_i64().unwrap() >= 1);
+    let mcps = runner["mcps"].as_array().unwrap();
+    assert!(
+        mcps.iter().any(|mcp| {
+            mcp["id"] == "atlassian_jira"
+                && mcp["name"] == "Atlassian - Jira"
+                && mcp["detail"].as_str().unwrap_or("").contains("parent ticket")
+        }),
+        "mcps = {mcps:?}"
+    );
+    let tools = runner["tools"].as_array().unwrap();
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["id"] == "github_cli" && tool["name"] == "GitHub CLI"),
+        "tools = {tools:?}"
+    );
 }
 
 #[test]
@@ -108,6 +191,15 @@ fn applying_feature_implementation_sets_agents_repos_mcp_and_tools() {
         .find(|agent| agent["id"] == "requirement_document")
         .unwrap();
     assert!(writer["tools"].as_array().unwrap().is_empty());
+    assert!(
+        writer["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "Feature description"),
+        "state inputs = {}",
+        writer["inputs"]
+    );
 
     for (kind, index) in [("backend", "codegraph"), ("document", "obsidian")] {
         let repo = state["repos"]

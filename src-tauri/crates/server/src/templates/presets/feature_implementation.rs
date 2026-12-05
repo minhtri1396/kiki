@@ -44,6 +44,10 @@ const FILES: &[(&str, &str)] = &[
     ),
 ];
 
+pub(super) fn sources() -> &'static [(&'static str, &'static str)] {
+    FILES
+}
+
 fn not_exist(err: &std::io::Error) -> bool {
     err.kind() == std::io::ErrorKind::NotFound
 }

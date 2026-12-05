@@ -39,6 +39,8 @@ pub(crate) fn agent_row(file: &agentfile::File) -> Value {
         "mcps": use_json(&file.mcps),
         "tools": use_json(&file.tools),
         "summary": file.description,
+        "inputs": crate::templates::section_json(&file.prompt, "input"),
+        "outputs": crate::templates::section_json(&file.prompt, "output"),
         "enabled": file.enabled,
         "tool": file.ai_tool,
         "model": file.model,

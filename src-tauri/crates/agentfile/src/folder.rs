@@ -208,6 +208,12 @@ fn header_of(file: &File) -> Header {
     }
 }
 
+/// Reads an agent file from its markdown text. The category and path stay empty.
+pub fn decode(text: &str) -> Result<File> {
+    let (meta, body) = parse(text).map_err(|err| anyhow!(err))?;
+    Ok(file_from(meta, body, "", ""))
+}
+
 /// Reads one agent file. `Ok(None)` means the file is not an agent file (no readable front matter).
 fn read_file(path: &str, category: &str) -> Result<Option<File>> {
     let raw = fs::read(path).map_err(|e| path_err("open", path, &e))?;
@@ -216,16 +222,20 @@ fn read_file(path: &str, category: &str) -> Result<Option<File>> {
         Ok(parsed) => parsed,
         Err(_) => return Ok(None),
     };
-    let mut id = meta.id.trim().to_string();
-    if id.is_empty() {
+    let mut file = file_from(meta, body, category, path);
+    if file.id.is_empty() {
         let base = path.rsplit('/').next().unwrap_or(path);
-        id = match base.rfind('.') {
+        file.id = match base.rfind('.') {
             Some(i) => base[..i].to_string(),
             None => base.to_string(),
         };
     }
-    Ok(Some(File {
-        id,
+    Ok(Some(file))
+}
+
+fn file_from(meta: Header, body: String, category: &str, path: &str) -> File {
+    File {
+        id: meta.id.trim().to_string(),
         name: meta.name.trim().to_string(),
         description: meta.description.trim().to_string(),
         category: category.to_string(),
@@ -238,7 +248,7 @@ fn read_file(path: &str, category: &str) -> Result<Option<File>> {
         tools: meta.tools,
         prompt: body,
         path: path.to_string(),
-    }))
+    }
 }
 
 /// A repository id replacement table for [`replace_repos`]: `HashMap<String, String>`

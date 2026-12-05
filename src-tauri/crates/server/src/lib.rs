@@ -16,6 +16,7 @@ mod server;
 mod tasks;
 mod team;
 mod templates;
+mod usage;
 
 #[cfg(test)]
 mod core_test;

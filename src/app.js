@@ -344,6 +344,9 @@ function renderAgents(data) {
   const panel = document.querySelector("#panel-agents");
   panel.replaceChildren();
   const head = el("div", "agents-head");
+  const usage = el("button", "", "Usage");
+  usage.type = "button";
+  usage.id = "agent-usage";
   const review = el("button", "", "Review agents");
   review.type = "button";
   review.id = "agent-review";
@@ -351,7 +354,7 @@ function renderAgents(data) {
   const add = el("button", "primary", "New agent");
   add.type = "button";
   add.id = "agent-new";
-  head.append(review, add);
+  head.append(usage, review, add);
   panel.append(head);
   if (!(data.agents || []).length) {
     panel.append(el("p", "hint", "No agents yet. Choose a template to create them."));
@@ -3009,6 +3012,7 @@ const pageWorkflow = {
   selection: null,
   draft: null,
 };
+let agentTopologyView = "diagram";
 const agentWorkflow = {
   name: "agent",
   root() { return document.querySelector("#agent-topology"); },
@@ -3279,8 +3283,9 @@ function pushAgentWorkflowEdges(agent, edges) {
       fromSide: "right",
       toSide: "left",
       kicker: "Repository",
-      title: agent.title + " → " + (repoTitle(use.kind)),
+      title: agent.title + " → " + repoTitle(use.kind) + (use.readonly ? " (read only)" : ""),
       note: repoNoteText(use),
+      readonly: !!use.readonly,
     });
   }
   pushWorkflowUses(agent, "mcp", configuredUses("mcp", agent.mcps || []), edges);
@@ -3505,7 +3510,7 @@ function layoutWorkflow(view) {
     view.edges.forEach((edge, index) => {
       if (!show.edges.has(index)) return;
       if (edge.kind === "repository" || edge.kind === "teamwork" || edge.kind === "mcp" || edge.kind === "tool") {
-        drawThroughGuardrail(stage, svg, edge, index, linked, fan, view.name);
+        drawThroughGuardrail(stage, svg, edge, index, linked, fan, view.name, edge.readonly ? "is-readonly" : "");
         return;
       }
       drawWorkflowEdge(stage, svg, edge, index, true, view.name);
@@ -3538,7 +3543,7 @@ function placeGuardrail(stage, view) {
   card.style.marginTop = Math.max(0, margin) + "px";
 }
 
-function drawThroughGuardrail(stage, svg, edge, index, linked, fan, marker) {
+function drawThroughGuardrail(stage, svg, edge, index, linked, fan, marker, extra = "") {
   const guard = stage.querySelector('.workflow-node[data-flow="guardrail"]');
   const from = stage.querySelector(`.workflow-node[data-flow="${edge.fromType}"][data-id="${CSS.escape(edge.fromId)}"]`);
   const to = stage.querySelector(`.workflow-node[data-flow="${edge.toType}"][data-id="${CSS.escape(edge.toId)}"]`);
@@ -3552,7 +3557,7 @@ function drawThroughGuardrail(stage, svg, edge, index, linked, fan, marker) {
   const end = workflowAnchor(stage, to, back ? "right" : "left");
   const n = fan[edge.fromId] || 0;
   fan[edge.fromId] = n + 1;
-  drawCurve(svg, start, end, edge.kind, index, true, (n - 1) * 14, marker);
+  drawCurve(svg, start, end, edge.kind, index, true, (n - 1) * 14, marker, extra);
 }
 
 function drawWorkflowEdge(stage, svg, edge, index, hittable, marker) {
@@ -3562,14 +3567,14 @@ function drawWorkflowEdge(stage, svg, edge, index, hittable, marker) {
   drawCurve(svg, workflowAnchor(stage, from, edge.fromSide), workflowAnchor(stage, to, edge.toSide), edge.kind, index, hittable, 0, marker);
 }
 
-function drawCurve(svg, start, end, kind, index, hittable, bend = 0, marker = "page") {
+function drawCurve(svg, start, end, kind, index, hittable, bend = 0, marker = "page", extra = "") {
   const svgNS = "http://www.w3.org/2000/svg";
   const c1 = start.x + (end.x - start.x) * 0.45;
   const c2 = end.x - (end.x - start.x) * 0.45;
   const d = `M ${start.x} ${start.y} C ${c1} ${start.y + bend}, ${c2} ${end.y + bend}, ${end.x} ${end.y}`;
   const path = document.createElementNS(svgNS, "path");
   path.setAttribute("d", d);
-  path.setAttribute("class", "workflow-edge " + kind);
+  path.setAttribute("class", "workflow-edge " + kind + (extra ? " " + extra : ""));
   if (index >= 0) path.dataset.edge = String(index);
   path.setAttribute("marker-end", "url(#workflow-arrow-" + marker + "-" + kind + ")");
   svg.append(path);
@@ -3739,12 +3744,43 @@ function paintWorkflowHighlight(view) {
     const press = node.querySelector(".workflow-open") || node;
     press.setAttribute("aria-pressed", clicked ? "true" : "false");
   }
+  paintRepoAccess(view);
   for (const path of panel.querySelectorAll(".workflow-edge")) {
     const on = path.classList.contains("guardrail") || related.edges.has(Number(path.dataset.edge));
     path.classList.toggle("is-selected", !!active && active.kind === "edge" && Number(path.dataset.edge) === active.id);
     path.classList.toggle("is-dim", !!active && !on);
   }
   paintGuardrailCard(view);
+}
+
+function workflowFocusAgent(view) {
+  const sel = view.selection;
+  if (!sel) return "";
+  if (sel.kind === "agent") return String(sel.id);
+  if (sel.kind === "edge") {
+    const edge = view.edges[sel.id];
+    if (edge && edge.fromType === "agent") return String(edge.fromId);
+  }
+  return "";
+}
+
+function paintRepoAccess(view) {
+  const panel = view.root();
+  if (!panel) return;
+  const agentId = workflowFocusAgent(view);
+  for (const node of panel.querySelectorAll('.workflow-node[data-flow="repo"]')) {
+    const readonly = !!agentId && view.edges.some((edge) => edge.kind === "repository"
+      && edge.readonly
+      && String(edge.fromId) === agentId
+      && edge.toId === node.dataset.id);
+    let mark = node.querySelector(".workflow-readonly");
+    if (readonly && !mark) {
+      mark = el("span", "workflow-readonly", "Read only");
+      (node.querySelector(".workflow-open") || node).append(mark);
+    } else if (!readonly && mark) {
+      mark.remove();
+    }
+  }
 }
 
 function paintGuardrailCard(view) {
@@ -3794,55 +3830,76 @@ function workflowAgentList(view) {
 }
 
 function paintAgentWorkflow(box, id, view) {
-  const agent = workflowAgentList(view).find((item) => item.id === id);
+  const source = workflowAgentList(view);
+  const agents = source.map(talkShape);
+  const agent = agents.find((item) => item.id === id);
   if (!agent) return;
-  box.append(el("p", "workflow-kicker", categoryLabel(agent.group)));
-  const head = el("div", "workflow-name-row");
-  head.append(el("h3", "", agent.title));
-  if (agent.enabled === false) head.append(el("span", "badge bad", "Off"));
-  box.append(head);
-  box.append(el("p", "id", agent.id));
-  const choice = workflowChoice(agent);
-  if (choice) box.append(el("p", "workflow-meta", choice));
-  if (agent.summary) box.append(el("p", "hint", agent.summary));
-  box.append(el("h4", "", "Guardrail"));
-  box.append(el("p", "hint", "Before input and after output, KIKI allows only the MCP servers, tools, repositories, and agents listed here."));
-  paintUseList(box, "MCP", configuredUses("mcp", agent.mcps || []), "mcp");
-  paintUseList(box, "Tools", agent.tools || [], "tool");
-  const teamwork = agentTeamwork(agent);
-  const uses = agentRepositoryUses(agent);
-  box.append(el("h4", "", "Agents Coordination"));
-  if (!teamwork.length) box.append(el("p", "hint", "This agent does not list another agent."));
-  for (const peer of teamwork) {
-    const block = el("div", "workflow-block");
-    block.append(el("p", "workflow-title", agent.title + " → " + agentTitle(peer.id)));
-    block.append(el("p", "workflow-note", handoffsText(peer) || "No message is saved."));
-    box.append(block);
+  box.append(talkAgent(agent, agents, { anchor: false }));
+  const saved = source.find((item) => item.id === id);
+  const title = box.querySelector(".talk-agent-head h3");
+  if (saved && saved.enabled === false && title) {
+    const row = el("div", "workflow-name-row");
+    title.replaceWith(row);
+    row.append(title, el("span", "badge bad", "Off"));
   }
-  box.append(el("h4", "", "Repositories"));
-  if (!uses.length) box.append(el("p", "hint", "This agent does not list a repository."));
-  for (const use of uses) {
-    const repo = workflowRepo(use.kind);
-    const index = repo && repo.index ? indexLabel(repo.index) : "not set";
-    const block = el("div", "workflow-block");
-    block.append(el("p", "workflow-title", (repoTitle(use.kind)) + " · " + index));
-    block.append(el("p", "workflow-note", repoNoteText(use) || "No note is saved."));
-    box.append(block);
-  }
+  const choice = saved && workflowChoice(saved);
+  const idLine = box.querySelector(".talk-agent-id");
+  if (choice && idLine) idLine.after(el("p", "workflow-meta", choice));
 }
 
-function paintUseList(box, title, items, kind) {
-  box.append(el("h4", "", title));
-  if (!items.length) {
-    box.append(el("p", "hint", "None set."));
-    return;
+function talkShape(agent) {
+  if (Array.isArray(agent.sends)) return agent;
+  const sends = [];
+  for (const peer of agentTeamwork(agent)) {
+    for (const pair of peer.handoffs || []) {
+      if (!pair.when && !pair.send && !pair.reply) continue;
+      sends.push({
+        to: peer.id,
+        when: pair.when || "",
+        send: pair.send || "",
+        reply: pair.reply || "",
+        maxLoops: Number(pair.maxLoops) || 0,
+      });
+    }
   }
-  for (const item of items) {
-    const block = el("div", "workflow-block");
-    block.append(el("p", "workflow-title", workflowUseName(kind, item.id)));
-    block.append(el("p", "workflow-note", kind === "tool" ? (toolDetail(item.id) || "KIKI writes this tool into the launch prompt.") : (item.description || "No note is saved.")));
-    box.append(block);
-  }
+  return {
+    id: agent.id,
+    title: agent.title || agent.name || agent.id,
+    group: agent.group || agent.category || "",
+    summary: agent.summary || agent.description || "",
+    inputs: Array.isArray(agent.inputs) ? agent.inputs : [],
+    outputs: Array.isArray(agent.outputs) ? agent.outputs : [],
+    repos: agentRepositoryUses(agent).map((use) => ({
+      id: use.kind,
+      name: repoTitle(use.kind),
+      detail: use.description || "",
+      readonly: !!use.readonly,
+    })),
+    mcps: (agent.mcps || []).map((item) => ({
+      id: item.id,
+      name: talkUseName("mcp", item.id),
+      detail: item.description || "",
+    })),
+    tools: (agent.tools || []).map((item) => ({
+      id: item.id,
+      name: talkUseName("tool", item.id),
+      detail: item.description || toolDetail(item.id) || "",
+    })),
+    sends,
+  };
+}
+
+function talkUseName(kind, id) {
+  const known = {
+    atlassian_jira: "Atlassian - Jira",
+    atlassian_confluence: "Atlassian - Confluence",
+    atlassian: "Atlassian",
+  }[id];
+  if (known) return known;
+  const named = workflowUseName(kind, id);
+  if (named && named !== id) return named;
+  const choice = ((state.data && state.data.toolChoices) || []).find((item) => item.id === id);
+  return (choice && choice.name) || id;
 }
 
 function paintUseWorkflow(box, kind, id, view) {
@@ -3988,6 +4045,184 @@ function showTab(name) {
   if (enterWorkflow) refreshWorkflow();
 }
 
+let usageLoad = 0;
+const usageTickets = new Map();
+
+function usageDialogOpen() {
+  const dialog = document.querySelector("#usage-dialog");
+  return !!(dialog && dialog.open);
+}
+
+function openUsageDialog() {
+  const dialog = document.querySelector("#usage-dialog");
+  if (!dialog) return;
+  if (!dialog.open) dialog.showModal();
+  loadAiUsage();
+}
+
+async function loadAiUsage() {
+  const body = document.querySelector("#usage-body");
+  if (!body) return;
+  const ticket = ++usageLoad;
+  body.replaceChildren(usageLoading("Reading usage from installed CLIs…"));
+  try {
+    const report = await api("/api/ai-usage");
+    if (ticket !== usageLoad || !usageDialogOpen()) return;
+    renderAiUsage(report);
+  } catch (error) {
+    if (ticket === usageLoad && usageDialogOpen()) body.replaceChildren(el("p", "hint", usageFailureText(error.message)));
+  }
+}
+
+async function refreshUsageCard(id) {
+  const card = document.querySelector('[data-usage-card="' + CSS.escape(id) + '"]');
+  const body = card && card.querySelector(".usage-card-body");
+  const button = card && card.querySelector("[data-usage-refresh]");
+  if (!card || !body) return;
+  const ticket = (usageTickets.get(id) || 0) + 1;
+  usageTickets.set(id, ticket);
+  if (button) button.disabled = true;
+  body.replaceChildren(usageLoading("Reading usage…"));
+  try {
+    const report = await api("/api/ai-usage?tool=" + encodeURIComponent(id));
+    if (usageTickets.get(id) !== ticket || !usageDialogOpen()) return;
+    const tool = ((report && report.tools) || []).find((item) => item.id === id);
+    const current = document.querySelector('[data-usage-card="' + CSS.escape(id) + '"]');
+    if (!current) return;
+    if (!tool) {
+      current.querySelector(".usage-card-body").replaceChildren(el("p", "hint", "This CLI is not installed."));
+      const refresh = current.querySelector("[data-usage-refresh]");
+      if (refresh) refresh.disabled = false;
+      return;
+    }
+    current.replaceWith(usageCard(tool));
+  } catch (error) {
+    if (usageTickets.get(id) !== ticket) return;
+    const current = document.querySelector('[data-usage-card="' + CSS.escape(id) + '"]');
+    const currentBody = current && current.querySelector(".usage-card-body");
+    if (currentBody) currentBody.replaceChildren(el("p", "hint", usageFailureText(error.message)));
+    const refresh = current && current.querySelector("[data-usage-refresh]");
+    if (refresh) refresh.disabled = false;
+  }
+}
+
+function usageLoading(text) {
+  const loading = el("p", "loading");
+  loading.setAttribute("role", "status");
+  const spinner = el("span", "spinner");
+  spinner.setAttribute("aria-hidden", "true");
+  loading.append(spinner, text);
+  return loading;
+}
+
+function usageFailureText(message) {
+  const text = String(message || "").trim();
+  if (!text || text.startsWith("{") || text.startsWith("[")) return "Could not read usage.";
+  return text;
+}
+
+function renderAiUsage(report) {
+  const body = document.querySelector("#usage-body");
+  const tools = (report && report.tools) || [];
+  if (!tools.length) {
+    body.replaceChildren(el("p", "hint", "None of the AI tool CLIs this app knows (Cursor, Claude, Codex, Gemini) are installed on this computer."));
+    return;
+  }
+  const cards = el("div", "cards");
+  for (const tool of tools) cards.append(usageCard(tool));
+  body.replaceChildren(cards);
+}
+
+function usageCard(tool) {
+  const card = el("article", "card usage-card");
+  card.dataset.usageCard = tool.id || "";
+  const head = el("div", "usage-card-head");
+  const name = tool.name || tool.id || "AI tool";
+  head.append(el("h3", "", name));
+  const refresh = el("button", "", "Refresh");
+  refresh.type = "button";
+  refresh.dataset.usageRefresh = tool.id || "";
+  refresh.setAttribute("aria-label", "Refresh " + name);
+  head.append(refresh);
+  card.append(head, usageCardBody(tool));
+  const page = usagePageLink(tool);
+  if (page) card.append(page);
+  return card;
+}
+
+function usagePageLink(tool) {
+  const url = String((tool && tool.url) || "").trim();
+  if (!url) return null;
+  const link = document.createElement("a");
+  link.className = "index-tool-link usage-page";
+  link.href = url;
+  link.dataset.url = url;
+  link.textContent = url;
+  const name = (tool && tool.name) || "this tool";
+  link.setAttribute("aria-label", "Open " + name + " usage");
+  return link;
+}
+
+function usageCardBody(tool) {
+  const body = el("div", "usage-card-body");
+  const meta = [tool.plan, tool.period].filter((part) => part).join(" · ");
+  if (meta) body.append(el("p", "usage-meta", meta));
+  if (tool.status === "ok") {
+    for (const item of tool.windows || []) body.append(usageWindow(tool, item));
+  }
+  if (tool.payAsYouGo) body.append(el("p", "hint", "Pay as you go: " + tool.payAsYouGo));
+  if (tool.detail) body.append(el("p", "hint", tool.detail));
+  return body;
+}
+
+function usageWindow(tool, item) {
+  const block = el("div", "usage-window");
+  const label = el("div", "usage-window-label");
+  const used = Number(item.usedPercent);
+  const remaining = Number(item.remainingPercent);
+  label.append(el("span", "", item.label || "Usage"));
+  label.append(el("span", "", formatUsagePercent(used) + " used · " + formatUsagePercent(remaining) + " left"));
+  const meter = el("div", "usage-meter " + usageTone(used));
+  meter.setAttribute("role", "meter");
+  meter.setAttribute("aria-valuemin", "0");
+  meter.setAttribute("aria-valuemax", "100");
+  meter.setAttribute("aria-valuenow", String(Math.round(Number.isFinite(used) ? used : 0)));
+  meter.setAttribute("aria-label", (tool.name || "Usage") + " " + (item.label || "usage"));
+  const fill = el("span");
+  const width = Number.isFinite(used) ? Math.min(100, Math.max(0, used)) : 0;
+  fill.style.width = width + "%";
+  meter.append(fill);
+  block.append(label, meter);
+  if (item.resets) block.append(el("p", "hint usage-reset", "Resets " + usageReset(item.resets)));
+  return block;
+}
+
+function usageTone(used) {
+  if (!Number.isFinite(used)) return "ok";
+  if (used >= 90) return "danger";
+  if (used >= 70) return "warn";
+  return "ok";
+}
+
+function formatUsagePercent(value) {
+  if (!Number.isFinite(value)) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  return (Math.abs(rounded - Math.round(rounded)) < 0.05 ? String(Math.round(rounded)) : rounded.toFixed(1)) + "%";
+}
+
+function usageReset(text) {
+  if (!text.includes("T")) return text;
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return text;
+  return date.toLocaleString();
+}
+
+document.querySelector("#usage-body").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-usage-refresh]");
+  if (!button || button.disabled) return;
+  refreshUsageCard(button.dataset.usageRefresh);
+});
+
 async function loadTemplates() {
   const panel = document.querySelector("#panel-templates");
   if (!panel.childElementCount) panel.append(el("p", "hint", "Loading templates…"));
@@ -4022,6 +4257,10 @@ function renderTemplates(list) {
     const mcp = template.mcp && template.mcp.name ? template.mcp.name : "";
     const bits = [((template.agents || []).length) + " agents", repos, mcp, tools].filter((part) => part);
     card.append(el("p", "hint", bits.join(" · ")));
+    const actions = el("div", "actions");
+    const talk = el("button", "", "How agents talk");
+    talk.type = "button";
+    talk.dataset.templateTalk = template.id;
     const use = el("button", "primary", "Use template");
     use.type = "button";
     use.dataset.useTemplate = template.id;
@@ -4029,10 +4268,218 @@ function renderTemplates(list) {
       use.disabled = true;
       use.title = "This template is already in use.";
     }
-    card.append(use);
+    actions.append(talk, use);
+    card.append(actions);
     cards.append(card);
   }
   panel.append(cards);
+}
+
+function openTemplateTalk(id) {
+  const template = (state.templateList || []).find((item) => item.id === id);
+  if (!template) return;
+  const dialog = document.querySelector("#template-talk-dialog");
+  document.querySelector("#template-talk-title").textContent = template.name;
+  const body = document.querySelector("#template-talk-body");
+  const agents = template.agents || [];
+  body.replaceChildren();
+  body.append(el("p", "hint", "Built from the agents in this template. Each agent lists what it takes, what it produces, how it uses repositories, MCP servers, and tools, and the message it sends to another agent. An agent id in the text opens that agent."));
+  const route = talkRoute(agents);
+  if (route) body.append(route);
+  if (!agents.length) {
+    body.append(el("p", "hint", "This template has no agents."));
+  }
+  for (const group of groups(agents)) {
+    const section = el("section", "talk-group");
+    section.append(el("h3", "", categoryLabel(group.name)));
+    for (const agent of group.agents) section.append(talkAgent(agent, agents));
+    body.append(section);
+  }
+  if (!dialog.open) dialog.showModal();
+}
+
+function talkRoute(agents) {
+  const seen = new Set();
+  const links = [];
+  for (const agent of agents) {
+    for (const message of agent.sends || []) {
+      if (!message.to) continue;
+      const key = agent.id + "\n" + message.to;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      links.push({ from: agent.id, label: agent.title + " → " + talkTitle(agents, message.to) });
+    }
+  }
+  if (!links.length) return null;
+  const nav = el("nav", "talk-route");
+  nav.setAttribute("aria-label", "Messages between agents");
+  for (const link of links) {
+    const button = el("button", "talk-route-link", link.label);
+    button.type = "button";
+    button.dataset.talkJump = link.from;
+    nav.append(button);
+  }
+  return nav;
+}
+
+function talkTitle(agents, id) {
+  const found = agents.find((agent) => agent.id === id);
+  return found ? found.title : id;
+}
+
+function talkAgent(agent, agents, options) {
+  const block = el("article", "talk-agent");
+  block.dataset.talkAgent = agent.id;
+  if (!options || options.anchor !== false) block.id = "talk-agent-" + agent.id;
+  const head = el("div", "talk-agent-head");
+  head.append(el("h3", "", "Agent: " + (agent.title || agent.id)));
+  head.append(el("p", "talk-agent-id", agent.id));
+  const links = talkLinks(agents, options);
+  const mark = !!(options && options.links === "mark");
+  if (agent.summary) {
+    const summary = el("p", "hint");
+    summary.append(talkText(agent.summary, links, mark));
+    head.append(summary);
+  }
+  block.append(head);
+  const columns = el("div", "talk-io");
+  columns.append(talkList("Input", agent.inputs, "No input is listed.", links, mark));
+  columns.append(talkList("Output", agent.outputs, "No output is listed.", links, mark));
+  block.append(columns);
+  const uses = el("div", "talk-uses");
+  uses.append(
+    talkList("Repositories", agent.repos, "This agent does not use a repository.", links, mark),
+    talkList("MCP", agent.mcps, "This agent does not use an MCP server.", links, mark),
+    talkList("Tools", agent.tools, "This agent does not use a tool.", links, mark),
+  );
+  block.append(uses, talkSends(agent, agents, links, mark));
+  return block;
+}
+
+function talkLinks(agents, options) {
+  return options && options.links === false ? [] : agents;
+}
+
+function talkList(title, items, empty, agents, mark) {
+  const section = el("section", "talk-list");
+  section.append(el("h4", "", title));
+  const list = items || [];
+  if (!list.length) {
+    section.append(el("p", "hint", empty));
+    return section;
+  }
+  const ul = el("ul");
+  for (const item of list) {
+    const li = el("li");
+    li.append(el("strong", "", item.name || item.id || "Item"));
+    if (item.readonly) li.append(el("span", "talk-flag", "Read only"));
+    if (item.detail) {
+      const detail = el("p", "hint");
+      detail.append(talkText(item.detail, agents, mark));
+      li.append(detail);
+    }
+    if (item.default) {
+      const line = el("p", "hint");
+      line.append(document.createTextNode("Default: "));
+      line.append(talkText(item.default, agents, mark));
+      li.append(line);
+    }
+    ul.append(li);
+  }
+  section.append(ul);
+  return section;
+}
+
+function talkSends(agent, agents, links, mark) {
+  const section = el("section", "talk-sends");
+  section.append(el("h4", "", "Sends"));
+  const messages = (agent.sends || []).filter((message) => message.to || message.send);
+  if (!messages.length) {
+    section.append(el("p", "hint", "This agent does not send a message to another agent."));
+    return section;
+  }
+  for (const group of talkSendGroups(messages)) section.append(talkRecipient(group, agents, links, mark));
+  return section;
+}
+
+function talkSendGroups(messages) {
+  const order = [];
+  const byTo = new Map();
+  for (const message of messages) {
+    const key = message.to || "";
+    if (!byTo.has(key)) {
+      byTo.set(key, []);
+      order.push(key);
+    }
+    byTo.get(key).push(message);
+  }
+  return order.map((to) => ({ to, messages: byTo.get(to) }));
+}
+
+function talkRecipient(group, agents, links, mark) {
+  const block = el("article", "talk-message");
+  const title = el("p", "talk-to");
+  title.append(document.createTextNode("To " + talkTitle(agents, group.to)));
+  block.append(title);
+  for (const message of group.messages) block.append(talkHandoff(message, links == null ? agents : links, mark));
+  return block;
+}
+
+function talkHandoff(message, agents, mark) {
+  const handoff = el("div", "talk-handoff");
+  if (message.when) handoff.append(talkLine("When", message.when, agents, mark));
+  if (message.send) handoff.append(talkLine("Sends", message.send, agents, mark));
+  if (message.reply) handoff.append(talkLine("Hears back", message.reply, agents, mark));
+  const loops = Number(message.maxLoops) || 0;
+  if (loops > 0) handoff.append(talkLine("Round trips", "Up to " + loops, agents, mark));
+  return handoff;
+}
+
+function talkLine(label, text, agents, mark) {
+  const line = el("p");
+  line.append(el("strong", "", label + ". "));
+  line.append(talkText(text, agents, mark));
+  return line;
+}
+
+function talkText(text, agents, mark) {
+  const value = text == null ? "" : String(text);
+  const frag = document.createDocumentFragment();
+  const ids = (agents || [])
+    .map((agent) => String(agent.id || ""))
+    .filter((id) => id)
+    .sort((a, b) => b.length - a.length);
+  if (!value || !ids.length) {
+    frag.append(document.createTextNode(value));
+    return frag;
+  }
+  const pattern = new RegExp(ids.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  let last = 0;
+  for (const match of value.matchAll(pattern)) {
+    const index = match.index;
+    const id = match[0];
+    const before = index > 0 ? value.charAt(index - 1) : "";
+    const after = value.charAt(index + id.length);
+    if (index > last) frag.append(document.createTextNode(value.slice(last, index)));
+    if (talkIdChar(before) || talkIdChar(after)) frag.append(document.createTextNode(id));
+    else frag.append(talkRef(id, agents, mark));
+    last = index + id.length;
+  }
+  if (last < value.length) frag.append(document.createTextNode(value.slice(last)));
+  return frag;
+}
+
+function talkRef(id, agents, mark) {
+  if (mark) return el("span", "talk-ref", id);
+  const button = el("button", "talk-ref", id);
+  button.type = "button";
+  button.dataset.talkJump = id;
+  button.title = "Agent: " + talkTitle(agents, id);
+  return button;
+}
+
+function talkIdChar(ch) {
+  return /[A-Za-z0-9_]/.test(ch);
 }
 
 function openTemplate(id) {
@@ -7387,6 +7834,18 @@ function showAgentEditorTab(id) {
   if (id === "topology") renderAgentTopology();
 }
 
+function formPromptItems(kind) {
+  const root = document.querySelector("#agent-prompt-fields");
+  if (!root || !root.childElementCount) return [];
+  return readPromptItems(kind)
+    .filter((item) => item.name || item.description)
+    .map((item) => ({
+      name: item.name || "Item",
+      detail: item.description,
+      default: item.defaultValue || "",
+    }));
+}
+
 function editorAgentDraft() {
   rememberRepoNotes();
   rememberCollaborations();
@@ -7425,7 +7884,33 @@ function editorAgentDraft() {
     repositoryUses: repos,
     mcps,
     tools,
+    inputs: formPromptItems("input"),
+    outputs: formPromptItems("output"),
   };
+}
+
+function agentTopologySwitch() {
+  const nav = el("div", "task-tabs");
+  nav.setAttribute("role", "tablist");
+  nav.setAttribute("aria-label", "Topology view");
+  for (const [id, label] of [["diagram", "Diagram"], ["description", "Description"]]) {
+    const button = el("button", "task-tab", label);
+    button.type = "button";
+    button.dataset.agentTopologyView = id;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", agentTopologyView === id ? "true" : "false");
+    nav.append(button);
+  }
+  return nav;
+}
+
+function agentTopologyDescription() {
+  const box = el("div", "agent-talk");
+  const agents = workflowAgentList(agentWorkflow).map(talkShape);
+  const draft = agents.find((agent) => agent.id === agentWorkflow.draft.id) || talkShape(agentWorkflow.draft);
+  box.append(el("p", "hint", "This agent as the dialog is filled in now. It lists what it takes, what it produces, how it uses repositories, MCP servers, and tools, and the message it sends."));
+  box.append(talkAgent(draft, agents, { anchor: false, links: "mark" }));
+  return box;
 }
 
 function renderAgentTopology() {
@@ -7435,6 +7920,12 @@ function renderAgentTopology() {
   agentWorkflow.draft = draft;
   agentWorkflow.selection = { kind: "agent", id: draft.id };
   root.replaceChildren();
+  root.append(agentTopologySwitch());
+  if (agentTopologyView === "description") {
+    agentWorkflowObserver.disconnect();
+    root.append(agentTopologyDescription());
+    return;
+  }
   root.append(el("p", "hint", "This agent as the dialog is filled in now. Lines go through the guardrail to the repositories, agents, MCP servers, and tools that are turned on."));
   const legend = el("div", "workflow-legend");
   legend.append(
@@ -7464,12 +7955,9 @@ function renderAgentTopology() {
   scroll.append(stage);
   root.append(scroll);
   for (const open of root.querySelectorAll(".workflow-node:not(.is-current) .workflow-open")) open.tabIndex = -1;
-  const detail = el("div", "card workflow-detail");
-  root.append(detail);
   pushAgentWorkflowEdges(draft, agentWorkflow.edges);
   agentWorkflowObserver.disconnect();
   agentWorkflowObserver.observe(stage);
-  paintWorkflowDetail(agentWorkflow);
   requestAnimationFrame(() => layoutWorkflow(agentWorkflow));
 }
 
@@ -7972,6 +8460,8 @@ function showAgentEditor(data, creating) {
   document.querySelector("#agent-write-thinking").textContent = "";
   document.querySelector("#agent-write-output").textContent = "";
   document.querySelector("#agent-write-live").hidden = true;
+  document.querySelector(".agent-fill-modes").hidden = !creating;
+  agentTopologyView = "diagram";
   showAgentEditorTab("prompt");
   showAgentFillMode("manual");
   document.querySelector("#agent-dialog").showModal();
@@ -8126,6 +8616,35 @@ document.body.addEventListener("click", (event) => {
     openIndexPage(indexLink.dataset.url);
     return;
   }
+  const templateTalk = event.target.closest("[data-template-talk]");
+  if (templateTalk) {
+    openTemplateTalk(templateTalk.dataset.templateTalk);
+    return;
+  }
+  const talkJump = event.target.closest("[data-talk-jump]");
+  if (talkJump) {
+    const id = talkJump.dataset.talkJump;
+    const talkRoot = talkJump.closest("[data-talk-root]");
+    if (talkRoot) {
+      const target = talkRoot.querySelector('[data-talk-agent="' + CSS.escape(id) + '"]');
+      if (target) target.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (talkJump.closest(".workflow-detail")) {
+      const view = talkJump.closest("#agent-topology") ? agentWorkflow : pageWorkflow;
+      view.selection = { kind: "agent", id };
+      applyWorkflowSelection(view);
+      const root = view.root();
+      const card = root && root.querySelector('.workflow-node[data-flow="agent"][data-id="' + CSS.escape(id) + '"]');
+      if (card) card.scrollIntoView({ block: "nearest", inline: "center" });
+      const detail = root && root.querySelector(".workflow-detail");
+      if (detail) detail.scrollTop = 0;
+      return;
+    }
+    const target = document.querySelector("#talk-agent-" + CSS.escape(id));
+    if (target) target.scrollIntoView({ block: "start" });
+    return;
+  }
   const useTemplate = event.target.closest("[data-use-template]");
   if (useTemplate) {
     if (useTemplate.disabled) return;
@@ -8150,6 +8669,10 @@ document.body.addEventListener("click", (event) => {
   }
   if (event.target.closest("#agent-new")) {
     openNewAgent();
+    return;
+  }
+  if (event.target.closest("#agent-usage")) {
+    openUsageDialog();
     return;
   }
   if (event.target.closest("#agent-review")) {
@@ -8211,10 +8734,20 @@ document.body.addEventListener("click", (event) => {
     showAgentEditorTab(agentTab.dataset.agentTab);
     return;
   }
+  const topologyView = event.target.closest("[data-agent-topology-view]");
+  if (topologyView) {
+    event.preventDefault();
+    if (topologyView.dataset.agentTopologyView !== agentTopologyView) {
+      agentTopologyView = topologyView.dataset.agentTopologyView;
+      renderAgentTopology();
+    }
+    return;
+  }
   const agentMode = event.target.closest("[data-agent-mode]");
   if (agentMode) {
     event.preventDefault();
-    if (!agentMode.disabled) showAgentFillMode(agentMode.dataset.agentMode);
+    if (agentMode.disabled || (!state.creatingAgent && agentMode.dataset.agentMode !== "manual")) return;
+    showAgentFillMode(agentMode.dataset.agentMode);
     return;
   }
   if (event.target.closest("#agent-write-start")) {
@@ -8801,6 +9334,10 @@ document.querySelector("#prompt-toggle").addEventListener("click", () => {
 document.querySelector("#prompt-open").addEventListener("click", () => {
   openPromptReader().catch((error) => banner(error.message, true));
 });
+document.querySelector("#template-talk-close").addEventListener("click", () => {
+  document.querySelector("#template-talk-dialog").close();
+});
+
 document.querySelector("#prompt-reader-close").addEventListener("click", () => {
   document.querySelector("#prompt-reader").close();
 });

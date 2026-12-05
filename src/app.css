@@ -334,6 +334,63 @@ button.team-share-card {
   margin: 0 0 0.8rem;
 }
 
+#usage-dialog .dialog-body > .hint { margin: 0 0 1rem; }
+
+.usage-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.usage-card-head h3 { margin: 0; }
+
+.usage-card-head button { flex: none; }
+
+.usage-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.usage-card .usage-page {
+  margin-top: auto;
+  padding-top: 0.85rem;
+  align-self: flex-start;
+}
+
+.usage-meta {
+  margin: 0.35rem 0 0.8rem;
+  color: var(--muted);
+}
+
+.usage-window + .usage-window { margin-top: 0.85rem; }
+
+.usage-window-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.3rem;
+}
+
+.usage-meter {
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.usage-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.usage-meter.warn > span { background: var(--warn); }
+
+.usage-meter.danger > span { background: var(--danger); }
+
+.usage-reset { margin: 0.3rem 0 0; }
+
 #team-share-body > .hint { margin: 0 0 0.15rem; }
 
 .team-share {
@@ -495,7 +552,7 @@ button.team-share-card {
 .team-view li:first-child { border-top: 0; }
 
 .team-view li.is-diff {
-  background: var(--danger-soft);
+  background: color-mix(in srgb, var(--warn) 16%, var(--card));
   border-radius: 6px;
 }
 
@@ -542,6 +599,12 @@ button.team-share-card {
   min-height: 16rem;
 }
 
+/* Two copies side by side. Red on the left reads as deleted. */
+#team-share-diff-dialog .diff-line.del,
+#team-share-diff-dialog .diff-line.add {
+  background: color-mix(in srgb, var(--warn) 18%, var(--bg));
+}
+
 .team-view .name {
   min-width: 0;
   overflow: hidden;
@@ -584,6 +647,123 @@ button.team-share-card {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 0.75rem;
+}
+
+.talk-route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.2rem 0 1rem;
+}
+
+.talk-route-link {
+  font-size: 0.85rem;
+  padding: 0.28rem 0.6rem;
+}
+
+.talk-group { margin-bottom: 1.2rem; }
+
+.talk-group > h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.talk-agent {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.8rem 0.9rem;
+  margin: 0.55rem 0;
+  scroll-margin-top: 0.5rem;
+}
+
+.talk-agent-head h3 { margin: 0; }
+
+.talk-agent-id {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.talk-agent-head .hint { margin: 0.35rem 0 0; }
+
+.talk-agent-head { margin-bottom: 0.7rem; }
+
+.talk-io {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+
+.talk-list h4,
+.talk-sends h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.talk-list ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.talk-list li { margin: 0.35rem 0; }
+
+.talk-list li .hint { margin: 0.1rem 0 0; }
+
+.talk-flag {
+  margin-left: 0.45rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.talk-uses { margin-top: 0.8rem; }
+
+.talk-uses .talk-list + .talk-list { margin-top: 0.7rem; }
+
+.talk-ref { color: var(--accent); }
+
+button.talk-ref {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  cursor: pointer;
+}
+
+button.talk-ref:hover { border-color: transparent; }
+
+.talk-sends { margin-top: 0.8rem; }
+
+.talk-message {
+  border-left: 3px solid var(--accent);
+  padding: 0.15rem 0 0.35rem 0.7rem;
+  margin: 0.55rem 0;
+}
+
+.talk-message p { margin: 0.15rem 0; }
+
+.talk-to { font-weight: 650; }
+
+.talk-handoff + .talk-handoff {
+  margin-top: 0.45rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 700px) {
+  .talk-io { grid-template-columns: 1fr; }
 }
 
 #repo-delete-agents {
@@ -941,7 +1121,9 @@ button.team-share-card {
 
 #panel-templates .card .hint { margin: 0.45rem 0 0; }
 
-#panel-templates .card .primary { margin-top: 0.85rem; }
+#panel-templates .card .actions { margin-top: 0.85rem; }
+
+#panel-templates .card .actions > button { margin-top: 0; }
 
 .agent-card {
   display: flex;
@@ -1611,6 +1793,8 @@ button.team-share-card {
   flex: none;
 }
 
+.agent-fill-modes[hidden] { display: none; }
+
 .agent-fill-modes .task-tab:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1719,9 +1903,16 @@ button.team-share-card {
 }
 
 #agent-topology > .hint,
-#agent-topology > .workflow-legend {
+#agent-topology > .workflow-legend,
+#agent-topology > .task-tabs {
   flex: none;
   margin: 0;
+}
+
+#agent-topology .agent-talk {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
 }
 
 #agent-topology .workflow-scroll {
@@ -2897,6 +3088,7 @@ button.danger:hover { border-color: var(--danger); }
 .workflow-edge.mcp { stroke: var(--mcp); }
 .workflow-edge.tool { stroke: var(--tool); }
 .workflow-edge.repository { stroke: var(--ink); }
+.workflow-edge.repository.is-readonly { stroke-dasharray: 1.5 3.5; }
 .workflow-edge.index { stroke: var(--warn); }
 .workflow-edge.is-selected { stroke-width: 2.6; }
 .workflow-edge.is-dim { opacity: 0.16; }
@@ -2999,6 +3191,16 @@ button.danger:hover { border-color: var(--danger); }
   font-size: 0.78rem;
 }
 
+.workflow-readonly {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
 .workflow-path-label {
   margin-right: 0.35rem;
   font-family: var(--sans);
@@ -3066,8 +3268,8 @@ button.danger:hover { border-color: var(--danger); }
 
 .workflow-detail {
   margin-top: 1rem;
-  max-height: min(32rem, 55vh);
-  overflow: auto;
+  max-height: none;
+  overflow: visible;
 }
 
 .workflow-detail h3 { margin-bottom: 0.2rem; }
@@ -3078,6 +3280,17 @@ button.danger:hover { border-color: var(--danger); }
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.workflow-detail .talk-agent {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.workflow-detail .talk-list h4,
+.workflow-detail .talk-sends h4 {
+  margin: 0 0 0.35rem;
 }
 
 .workflow-kicker {

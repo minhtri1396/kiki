@@ -5,10 +5,12 @@
 mod apply;
 mod controller;
 pub(crate) mod presets;
+mod talk;
+
+pub(crate) use talk::section_json;
 
 pub(crate) use controller::TemplateController;
 
-use kiki_agentdef as agentdef;
 use kiki_console as console;
 use kiki_mcp::Atlassian;
 use serde_json::{json, Value};
@@ -100,14 +102,19 @@ impl Server {
         let snap = self.load()?;
         let atlassian = self.store.atlassian()?;
         let current = self.store.template_id()?;
-        Ok(TEMPLATES
+        TEMPLATES
             .iter()
             .map(|template| template_json(template, &snap, &atlassian, template.id == current))
-            .collect())
+            .collect()
     }
 }
 
-fn template_json(template: &Template, snap: &console::Snapshot, atlassian: &Atlassian, active: bool) -> Value {
+fn template_json(
+    template: &Template,
+    snap: &console::Snapshot,
+    atlassian: &Atlassian,
+    active: bool,
+) -> anyhow::Result<Value> {
     let repos: Vec<Value> = template
         .repos
         .iter()
@@ -120,21 +127,12 @@ fn template_json(template: &Template, snap: &console::Snapshot, atlassian: &Atla
             })
         })
         .collect();
-    let agents: Vec<Value> = agentdef::CATALOG
-        .iter()
-        .map(|agent| {
-            json!({
-                "id": agent.id,
-                "title": agent.title,
-                "group": agent.group,
-            })
-        })
-        .collect();
+    let agents = talk::agents_json(template.id)?;
     let mut tools = Vec::new();
     if template.github_cli {
         tools.push(json!({ "id": "github_cli", "name": "GitHub CLI" }));
     }
-    json!({
+    Ok(json!({
         "id": template.id,
         "name": template.name,
         "summary": template.summary,
@@ -152,5 +150,5 @@ fn template_json(template: &Template, snap: &console::Snapshot, atlassian: &Atla
             "jiraUrl": atlassian.jira.url,
             "confluenceUrl": atlassian.confluence.url,
         },
-    })
+    }))
 }
