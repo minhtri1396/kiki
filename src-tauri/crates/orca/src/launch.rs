@@ -5,7 +5,7 @@ use crate::backend::Backend;
 use crate::groups::Groups;
 use crate::projects::Projects;
 use crate::terminal::{terminal_handle_bytes, Terminals};
-use crate::worktrees::{same_git_repo, Worktree, Worktrees};
+use crate::worktrees::{locate, same_git_repo, Worktree, Worktrees};
 use crate::Client;
 use anyhow::{anyhow, Result};
 use kiki_util::Ctx;
@@ -15,10 +15,10 @@ use kiki_util::Ctx;
 pub struct FeatureSpec {
     /// The name of the Orca sidebar folder that holds the project.
     pub folder: String,
-    /// The group of the task; the worktree is named `Group: {group_id} - Task: {task_id}`.
-    pub group_id: String,
     /// The task id.
     pub task_id: String,
+    /// The repo kind; the worktree is named `{task_id}-{repo}`.
+    pub repo: String,
     /// The git branch of the worktree.
     pub branch: String,
 }
@@ -146,13 +146,13 @@ impl<'a> Launcher<'a> {
                     selector: format!("path:{}", spec.root),
                 }
             }
-            Some(feature) => self.checkout(ctx, &spec.root, &spec.project, feature)?,
+            Some(feature) => self.checkout(ctx, &spec.root, &spec.project, feature)?.0,
         };
         self.client.note_worktree(&worktree.path)?;
         self.start_agent(ctx, spec, &worktree)
     }
 
-    /// Opens one repository and returns the task worktree created from that git repo.
+    /// Opens one repository and returns its folder inside the task worktree created from its git checkout.
     pub(crate) fn ensure_task_worktree(
         &self,
         ctx: &Ctx,
@@ -161,19 +161,24 @@ impl<'a> Launcher<'a> {
         feature: &FeatureSpec,
     ) -> Result<String> {
         self.backend.cli.ensure_running(ctx)?;
-        self.checkout(ctx, root, project, feature).map(|worktree| worktree.path)
+        self.checkout(ctx, root, project, feature).map(|(_, folder)| folder)
     }
 
-    /// One task worktree: the project is opened, placed in the folder, its main worktree is named `main`, and
-    /// the worktree of the task is created from `root` on the feature's branch.
-    fn checkout(&self, ctx: &Ctx, root: &str, project: &str, feature: &FeatureSpec) -> Result<Worktree> {
+    /// One task worktree: the git checkout that holds `folder` is opened as the project, placed in the sidebar
+    /// folder, its main worktree is named `main`, and the worktree of the repo is created from it on the
+    /// feature's branch. `folder` can be the checkout or a folder inside it, so repos that share one checkout
+    /// each get their own worktree and branch. The result is the worktree and the repo's folder inside it.
+    fn checkout(&self, ctx: &Ctx, folder: &str, project: &str, feature: &FeatureSpec) -> Result<(Worktree, String)> {
+        let place = locate(folder);
+        let root = place.root.as_str();
         Projects::new(self.backend.clone()).ensure(ctx, root, project)?;
         Groups::new(self.backend.clone()).ensure(ctx, &feature.folder, project)?;
         let worktrees = Worktrees::new(self.backend.clone());
         worktrees.name_main(ctx, root)?;
-        let checkout = worktrees.ensure(ctx, root, project, &feature.group_id, &feature.task_id, &feature.branch)?;
+        let checkout = worktrees.ensure(ctx, root, project, &feature.task_id, &feature.repo, &feature.branch)?;
         same_git_repo(root, &checkout.path)?;
-        Ok(checkout)
+        let inside = place.inside(&checkout.path);
+        Ok((checkout, inside))
     }
 
     /// Launches the agent in `worktree`, titles its terminal, and makes sure the prompt is submitted.
@@ -220,8 +225,8 @@ mod tests {
             .model("m")
             .feature(FeatureSpec {
                 folder: "kiki-ws".into(),
-                group_id: "4".into(),
                 task_id: "12".into(),
+                repo: "backend".into(),
                 branch: "feat/x".into(),
             })
             .build();
@@ -231,8 +236,8 @@ mod tests {
             full.feature,
             Some(FeatureSpec {
                 folder: "kiki-ws".into(),
-                group_id: "4".into(),
                 task_id: "12".into(),
+                repo: "backend".into(),
                 branch: "feat/x".into()
             })
         );
@@ -372,8 +377,8 @@ esac
         let spec = LaunchSpec::builder("cursor", &root_path, "kiki-backend", "agent-1")
             .feature(FeatureSpec {
                 folder: "kiki-ws".into(),
-                group_id: "12".into(),
                 task_id: task_id.into(),
+                repo: "backend".into(),
                 branch: "feat/x".into(),
             })
             .build();
@@ -393,7 +398,7 @@ esac
         );
         assert!(
             has(&format!(
-                "worktree set --worktree id:r1::{root_path}::workspace:w1 --display-name Group: 12 - Task: {task_id}"
+                "worktree set --worktree id:r1::{root_path}::workspace:w1 --display-name {task_id}-backend"
             )),
             "task worktree was not named: {calls:?}"
         );
@@ -455,8 +460,8 @@ esac
         };
         let feature = FeatureSpec {
             folder: "kiki-ws".into(),
-            group_id: "12".into(),
             task_id: "t1".into(),
+            repo: "backend".into(),
             branch: "feat/x".into(),
         };
         let selector = client
@@ -468,6 +473,79 @@ esac
         assert!(
             !log.contains("agent launch") && !log.contains("--agent") && !log.contains("--prompt"),
             "an agent was started for a worktree only:\n{log}"
+        );
+    }
+
+    #[test]
+    fn a_repo_inside_a_larger_checkout_gets_its_own_worktree_and_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args");
+        let created = dir.path().join("created");
+        let root = dir.path().join("mono");
+        std::fs::create_dir_all(root.join("website")).unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        let root_path = root.to_string_lossy().into_owned();
+        let main =
+            format!(r#"{{"id":"r1::{root_path}","path":"{root_path}","displayName":"main","isMainWorktree":true}}"#);
+        let task = format!(
+            r#"{{"id":"r1::{root_path}::workspace:w1","path":"{root_path}","displayName":"t1-website","isMainWorktree":false}}"#
+        );
+        let script = dir.path().join("orca");
+        let body = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+case "$1 $2" in
+  "status --json") echo '{{"ok":true,"result":{{"app":{{"running":true}}}}}}' ;;
+  "project list") echo '{{"ok":true,"result":{{"projects":[]}}}}' ;;
+  "project setups") echo '{{"ok":true,"result":{{"setups":[]}}}}' ;;
+  "repo add") echo '{{"ok":true,"result":{{"repo":{{"id":"r1","displayName":"kiki-backend"}}}}}}' ;;
+  "project group") echo '{{"ok":true}}' ;;
+  "worktree list")
+    if [ -f "{created}" ]; then echo '{{"ok":true,"result":{{"worktrees":[{main},{task}]}}}}';
+    else echo '{{"ok":true,"result":{{"worktrees":[{main}]}}}}'; fi ;;
+  "worktree create") touch "{created}"; echo '{{"ok":true,"result":{{}}}}' ;;
+  "worktree set") echo '{{"ok":true}}' ;;
+  *) echo unexpected >&2; exit 1 ;;
+esac
+"#,
+            log = log.display(),
+            created = created.display(),
+        );
+        std::fs::write(&script, body).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let client = Client {
+            bin: script.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let feature = FeatureSpec {
+            folder: "kiki-ws".into(),
+            task_id: "t1".into(),
+            repo: "website".into(),
+            branch: "feat/x-website".into(),
+        };
+        let folder = client
+            .ensure_task_worktree(
+                &Ctx::background(),
+                root.join("website").to_str().unwrap(),
+                "kiki-backend",
+                &feature,
+            )
+            .unwrap();
+        assert_eq!(folder, format!("{root_path}/website"));
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            log.contains("worktree create --project kiki-backend --name t1-website --branch feat/x-website"),
+            "the worktree was not named for the repo:\n{log}"
+        );
+        assert!(
+            log.contains("repo add --path") && !log.contains(&format!("repo add --path {root_path}/website")),
+            "the project must hold the whole checkout, not the folder inside it:\n{log}"
         );
     }
 

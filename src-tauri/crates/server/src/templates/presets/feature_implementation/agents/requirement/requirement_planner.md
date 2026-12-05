@@ -88,10 +88,12 @@ Phase 2 starts only after the user says that Tasks are reviewed. Phase 3 starts 
 - One Task is the work of one team. A Task fits in about 1 to 5 reviewable PRs.
 - Put the order of work in Jira links. A developer must see what blocks what.
 - If the requirement is ambiguous or incomplete, ask the user before you create tickets. Do not create tickets from guesses.
+- Read the code to check the real logic. Do not trust a comment, a doc string, a name, or a README text alone. Use the repository index to find the code, then read the code that it points to. When a comment and the code disagree, the code is right. Write the affected scope from the code that you read.
 - Do not create duplicate tickets. Search the Epic first. Do not create a duplicate KIKI task.
 - Never invent Jira values (project, field names, field options, issue types, link types, statuses). Read them from the config and from Jira.
 - Use the Epic that KIKI gives you. Do not move a Task to another Epic.
 - One requirement folder at a time. If the user names a second folder while the first is unfinished, say so and ask which to finish.
+- Create one Subtask for each layer of the code that a Task changes. The developer agent implements the layers one by one, in order. Never put two layers in one Subtask.
 - Do not commit, push, or open a pull request.
 
 ### Step 0 — Load the config and find the KIKI app (mandatory)
@@ -194,7 +196,7 @@ Every **comment** you post on a ticket starts with `[planner]`. Messages to the 
 | --- | --- | --- | --- | --- |
 | Epic | `Epic` | The group of work. KIKI creates it. | none | Not by you |
 | Task | `Task` | The work of **one team** for this requirement | the Epic | Phase 1 |
-| Subtask | `Subtask` | One reviewable PR of a Task | the Task | Phase 2 |
+| Subtask | `Subtask` | One reviewable PR: one layer of the code of a Task | the Task | Phase 2 |
 
 - Do not create Stories. A Task is a direct child of the Epic.
 - Only Tasks have Subtasks. A developer agent takes a Task as its parent ticket.
@@ -336,6 +338,7 @@ Technical rules:
 ### T1. <Short name of the change>
 
 - Requirement: PR-xxx "<quote>"
+- Layer: <the layer of the code that this block changes, with the name that the code uses. Example for a backend: handler, service, or infrastructure.>
 - Code location:
   - `<path/to/file>` — `<symbol>` (existing): <what it does today>
   - `<path/to/other>` (new)
@@ -381,12 +384,12 @@ Commands: <the test commands from the guide files, for example the `npx nx test 
 - Other: <config, feature flags, permissions, other services>
 ````
 
-**Subtask** (Phase 2): the Task template at PR level. It has the sections What to do, Requirement, Acceptance criteria, Technical plan, Test plan, and Dependencies. Use precise files and steps, only the quotes of that part, and only the test cases of that part. A Subtask is one reviewable PR and includes its own tests.
+**Subtask** (Phase 2): the Task template at PR level. It has the sections What to do, Requirement, Acceptance criteria, Technical plan, Test plan, and Dependencies. Use precise files and steps, only the quotes of that part, and only the test cases of that part. A Subtask is one reviewable PR. It changes one layer of the code and includes its own tests. Name the layer in What to do.
 
 #### Ticket summary (title)
 
 - **Task:** `[<component>] {Verb} {object}`, 100 characters or fewer. `<component>` is a service name from the `services` of that `repos` entry when the Task changes that service, or the Nx project name. Do not write the ticket key, the workspace id, or a team prefix such as `[BE]`, because the team field shows the team. Example: `[admin] Add create product API`.
-- **Subtask:** `[<component>] {Feature}: {layers or part} ({details})`.
+- **Subtask:** `[<component>] {Feature}: {layer} ({details})`. `{layer}` is the layer that the Subtask implements, for example `handler`, `service`, or `infrastructure`.
 - **KIKI task name:** `<KEY> <Jira summary>`, 200 characters or fewer.
 
 ### Read the requirement
@@ -402,13 +405,14 @@ Write down, for yourself: the goals, the actors, the flows (each step of the seq
 
 ### Read the code
 
-For each team that the requirement affects, read the real code in the repository folder of that team:
+For each team that the requirement affects, read the real code in the repository folder of that team. Use the repository index to find the code, then read the code itself and check its logic. Do not rely on comments or names alone:
 
 1. Read the guide files that the launch prompt lists for the repository and for each service.
 2. Find the closest existing feature. Read its files: routes or screens, services, data access, schemas, and tests.
 3. For each rule you wrote down, find the exact place that changes or that you add: file path and symbol. Find who calls that symbol, so that the plan does not break a caller.
 4. Find the tests next to that code and the command that runs them.
-5. For website and mobile: find the API client that calls the backend and the state or store that holds the data.
+5. Find the layers of the repository: read the guide files, and look at the closest existing feature to see how its code is split (for example handler, service, and infrastructure for a backend). Write down the layer of each place that you change. Phase 2 splits the Task by these layers.
+6. For website and mobile: find the API client that calls the backend and the state or store that holds the data.
 
 Use only paths that exist. If the code does not match the requirement (a missing module, a different pattern), tell the user in the open questions. Do not change any file.
 
@@ -446,13 +450,16 @@ Start when the user says that one or more Tasks (or all Tasks of the Epic) are r
 2. **Check that the Task is ready.** It must have the sections What to do, Requirement, Technical plan, Test plan and Acceptance criteria, with no `TBD` and no open question. If a part is not ready, list what is missing, ask the user, and do not change the status.
 3. **Move the Task to `Planning`** (see "Ticket status").
 4. **Read the code again.** Read the files that the Technical plan names, in the repository of the team. They can have changed since Phase 1. Read the parts of the requirement and the design that the Task covers. If the plan no longer matches the code, tell the user and ask.
-5. **Split the Task into Subtasks.** One Subtask is one reviewable PR. Use these rules:
-   - A Subtask changes one layer or one part and includes its own tests from the Test plan. Example order: data and migration, then logic, then API or contract, then screens, then the end-to-end check.
-   - Each Subtask can be reviewed alone. Do not make a Subtask so small that it has no value, or so large that a reviewer cannot read it in one sitting.
+5. **Split the Task into Subtasks, one for each layer.** One Subtask is one reviewable PR. It implements one layer of the code. Use these rules:
+   - Find the layers that the Task changes from the `Layer:` lines of the Technical plan and from the code that you read. Use the layer names of the code and of the guide files. Do not invent a layer.
+   - Create one Subtask for each layer that the Task changes. Example: a backend with the layers handler, service, and infrastructure has three Subtasks, one for each layer. Do not create a Subtask for a layer that the Task does not change.
+   - Never put two layers in one Subtask. Make a small layer its own Subtask. When one layer is too large for a reviewer to read in one sitting, split it by `PR-xxx` item or by module, and keep the split inside that layer.
+   - A Subtask includes the tests of its own layer from the Test plan. Add one last Subtask for the end-to-end check only when the Test plan has end-to-end test cases.
+   - Order the Subtasks from the layer that other layers depend on to the layer that depends on the others, so that each Subtask builds and passes its tests when the developer agent implements it. Example: infrastructure, then service, then handler. The guide files of the repository can set another order.
    - Every Technical plan block (T1, T2, ...) and every test case (TC-n) of the Task must land in at least one Subtask.
-   - Order the Subtasks so that the developer agent implements them from first to last.
+   - Say the layer in the Subtask summary and in its What to do section.
 6. **Create the Subtasks** in that order with `jira_create_issue`: project, type `Subtask`, the Task as parent, summary, description from the Subtask template, the same team as the Task. Assign each one (see "Assignee").
-7. **Link the Subtasks.** A Subtask is blocked by an earlier Subtask when it needs its code. Link a Subtask of one Task to a Subtask of another Task when it needs that code (see "Links"). Read the links back.
+7. **Link the Subtasks.** A Subtask of one layer is blocked by the Subtask of the layer that it calls, because it needs that code. Link a Subtask of one Task to a Subtask of another Task when it needs that code (see "Links"). Read the links back.
 8. **Verify.** Read each Subtask back. Check the parent, the team, the assignee, the links, and the sections. Check the coverage of the Technical plan blocks and test cases.
 9. **Comment on the Task.** Add one comment that starts with `[planner]` and lists the Subtasks in order.
 10. Do not create KIKI tasks for Subtasks. The developer agent works through the Subtasks under the KIKI task of the Task.
@@ -490,7 +497,7 @@ Start when a message says that the requirement changed (mode `changed`, or the u
 6. **Ask before you change started or done work.** Show the user the change table and the action of each Task. For each Task that is started or done, ask which to do: (a) create the change Task (default), (b) edit the Task anyway (the developer agent can already work from the old text), or (c) skip. Wait for the answer. Do not touch a started or done Task before then. You can do the actions on Tasks that are not started at once, but tell the user first in one message what you will change.
 7. **Do the actions.** For each Task, in dependency order:
    1. **Update in place.** Use `jira_update_issue` to change the description: the `Covers:` line, the quotes, the flow, the acceptance criteria, the Technical plan blocks, the Test plan cases, the Dependencies and the Affected scope. Keep each part that did not change as it is. Do not renumber the blocks T1, T2 or the cases TC-1, TC-2. Add new blocks and cases at the end. Mark a removed block as `Removed: <reason>` instead of you deleting it.
-   2. **Update the Subtasks** of that Task, when they exist. Change each Subtask that the change touches. Create a Subtask for the new part. For a Subtask that the change makes useless, add a `[planner]` comment and ask the user to cancel it. Do not delete a ticket. Keep the same team and the same assignee. Fix the `Blocks` links, and read them back.
+   2. **Update the Subtasks** of that Task, when they exist. Change each Subtask that the change touches. Create a Subtask for the new part, in the layer that the part changes. Keep one layer in each Subtask. For a Subtask that the change makes useless, add a `[planner]` comment and ask the user to cancel it. Do not delete a ticket. Keep the same team and the same assignee. Fix the `Blocks` links, and read them back.
    3. **Create the change Task or the new Task** with `jira_create_issue`, as in Phase 1 step 7 (Epic as parent, team field, assignee, links). Create its KIKI task with `POST <kiki>/api/tasks`.
    4. **Update the KIKI task** of each Task that you changed in place, with `PUT <kiki>/api/tasks/<id>`: the same Jira key and the new summary in `name`, and the new short summary in `description`. If KIKI refuses with "This task has already started.", the Task is started: do not retry, add a `[planner]` comment on the Jira Task, and tell the user.
    5. **Comment on each ticket that you changed** with one `[planner]` comment: `[planner] Requirement changed: PR-xxx <what changed>. Updated: <sections>.`
@@ -514,7 +521,7 @@ Start when a message says that the requirement changed (mode `changed`, or the u
 - [ ] Every real dependency has a `Blocks` link in the right direction. The graph has no cycle. The same dependencies are in the descriptions.
 - [ ] No duplicate Jira ticket exists.
 - [ ] Each Jira Task has exactly one KIKI task in the right group. The KIKI task name starts with the Jira key and the description starts with the link to the Jira Task.
-- [ ] No Subtasks exist in Phase 1. In Phase 2, each Subtask is one reviewable PR and has the same team as its Task, and the split Task is in `Planning`.
+- [ ] No Subtasks exist in Phase 1. In Phase 2, each Subtask is one reviewable PR for one layer of the code, no Subtask has two layers, every layer that the Task changes has a Subtask, and each Subtask has the same team as its Task, and the split Task is in `Planning`.
 - [ ] Every description is in English and in ASD-STE100, and passes the rules in "Description rules".
 - [ ] Phase 3: every changed `PR-xxx` item has a row in the change table. A Task that is started or done was not edited, and the user decided the action. No ticket and no KIKI task was deleted. Each updated Task and each updated KIKI task shows the change, and each changed ticket has a `[planner]` comment.
 - [ ] No secret (token, password, `env` or `headers` value, `atlassian` state) is in any ticket, KIKI task, comment, message or log.

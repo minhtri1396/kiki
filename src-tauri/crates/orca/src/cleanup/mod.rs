@@ -5,16 +5,17 @@
 mod tests;
 
 use crate::backend::Backend;
+use crate::names::task_worktree_name;
 use crate::names::{feature_branch, valid_branch_slug};
 use crate::wire::{json_ok, orca_gone};
-use crate::worktrees::task_worktree;
+use crate::worktrees::{locate, task_worktree};
 use anyhow::{anyhow, Result};
 use kiki_util::Ctx;
 use std::collections::{BTreeMap, HashSet};
 
 /// TaskScope is the Orca state created for one Kiki task.
-/// ID is the task id: its worktree is named `Group: {group_id} - Task: {id}`.
-/// Folders maps a repo kind to that repo's folder.
+/// ID is the task id: the worktree of each repo is named `{id}-{repo}`.
+/// Folders maps a repo kind to that repo's folder, which can sit inside a larger git checkout.
 #[derive(Clone, Debug, Default)]
 pub struct TaskScope {
     pub id: String,
@@ -58,23 +59,25 @@ impl Cleanup {
                 String::new()
             };
             let root = scope.folders.get(kind).cloned().unwrap_or_default();
-            self.remove_task_worktree(ctx, &root, &scope.id, &branch)?;
+            self.remove_task_worktree(ctx, &root, &scope.id, kind, &branch)?;
         }
         Ok(())
     }
 
-    /// Removes the task's worktree. It is found in the repo's listing and removed by its Orca id, because the
-    /// main worktree can have the same path. When it is not listed, it is removed by branch, then by name.
-    fn remove_task_worktree(&self, ctx: &Ctx, root: &str, task_id: &str, branch: &str) -> Result<()> {
-        let root = root.trim();
+    /// Removes the worktree of repo `repo` of the task. It is found in the listing of the repo's git checkout
+    /// and removed by its Orca id, because the main worktree can have the same path. When it is not listed, it
+    /// is removed by branch, then by name.
+    fn remove_task_worktree(&self, ctx: &Ctx, folder: &str, task_id: &str, repo: &str, branch: &str) -> Result<()> {
+        let folder = folder.trim();
         let task_id = task_id.trim();
-        if !root.is_empty() && !task_id.is_empty() {
+        if !folder.is_empty() && !task_id.is_empty() {
+            let root = locate(folder).root;
             let listed = self.backend.cli.command_output(
                 ctx,
                 &["worktree", "list", "--repo", format!("path:{root}").as_str(), "--json"],
             );
             if let Ok(listed) = listed {
-                if let Some(worktree) = task_worktree(&listed, task_id) {
+                if let Some(worktree) = task_worktree(&listed, task_id, repo) {
                     return self.remove_worktree(ctx, &worktree.selector);
                 }
             }
@@ -83,7 +86,7 @@ impl Cleanup {
             return self.remove_worktree(ctx, &format!("branch:{branch}"));
         }
         if !task_id.is_empty() {
-            return self.remove_worktree(ctx, &format!("name:{task_id}"));
+            return self.remove_worktree(ctx, &format!("name:{}", task_worktree_name(task_id, repo)));
         }
         Ok(())
     }

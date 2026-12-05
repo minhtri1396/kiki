@@ -25,9 +25,11 @@ pub use names::{
     feature_branch, project_name, task_worktree_name, valid_branch_slug, valid_task_id, valid_ticket,
     workspace_folder_name, MAIN_WORKTREE_NAME,
 };
+pub use projects::repo_project_name;
 pub use terminal::{terminal_handle, TerminalView};
 pub use transcript::{transcript, Ask, Question};
 pub use transport::{FnTransport, RuntimeFn, RuntimeTransport, SocketTransport};
+pub use worktrees::{locate, RepoPlace};
 
 #[cfg(test)]
 mod tests {

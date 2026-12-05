@@ -9780,6 +9780,15 @@ function taskDateField(label, id, value) {
   return field;
 }
 
+/** Why an agent needs the user, or an empty text when it does not: a question to answer or a result to approve. */
+function taskAttention(row) {
+  const run = row.run;
+  if (!run || row.status.id !== "review") return "";
+  if ((run.askQuestions || []).length || run.askPrompt) return "Waiting for your answer";
+  if (taskRunResult(run) || taskRunExited(run)) return "Waiting for your approval";
+  return "";
+}
+
 function taskCard(task) {
   const card = el("button", "card task-card");
   card.type = "button";
@@ -9803,14 +9812,22 @@ function taskCard(task) {
     block.append(el("h4", "", categoryLabel(section.name)));
     for (const row of section.rows) {
       const line = el("div", "task-agent");
-      line.append(el("span", "task-agent-name", row.title));
+      const name = el("span", "task-agent-name", row.title);
+      const attention = taskAttention(row);
+      if (attention) {
+        const dot = el("span", "task-attention");
+        dot.title = attention;
+        dot.setAttribute("role", "img");
+        dot.setAttribute("aria-label", attention);
+        name.prepend(dot);
+      }
+      line.append(name);
       const marks = el("span", "task-agent-marks");
       const live = orcaMark(row.run);
       if (live) marks.append(el("span", "badge " + live.badge, live.label));
       marks.append(el("span", "badge" + (row.status.badge ? " " + row.status.badge : ""), row.status.label));
       line.append(marks);
       block.append(line);
-      if (row.run) block.append(taskLogNode(row.run));
     }
     card.append(block);
   }

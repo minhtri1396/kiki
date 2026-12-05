@@ -122,7 +122,7 @@ fn spoken_lines(screen: &str) -> Vec<Spoken> {
     let mut lines: Vec<Spoken> = Vec::new();
     let mut thinking = false;
     for line in screen.split('\n') {
-        let line = line.trim();
+        let line = unframe(line);
         if line.is_empty() {
             thinking = false;
             continue;
@@ -174,10 +174,15 @@ fn question_at_end(lines: &[Spoken]) -> Option<(Ask, usize)> {
     ))
 }
 
+/// A line without the frame some terminals draw around the text, and without the spaces that pad it.
+fn unframe(line: &str) -> &str {
+    line.trim_matches(|c: char| c.is_whitespace() || ('\u{2500}'..='\u{257f}').contains(&c))
+}
+
 /// Terminal decoration that is not part of what the agent said.
 fn chrome_line(line: &str) -> bool {
     // The frame around the input box is drawn with these characters.
-    let framed = line.trim_matches(|c: char| c.is_whitespace() || ('\u{2500}'..='\u{257f}').contains(&c));
+    let framed = unframe(line);
     if framed.len() != line.len() {
         return chrome_line(framed);
     }
@@ -270,7 +275,7 @@ fn result_block(screen: &str) -> Option<(String, std::ops::Range<usize>)> {
     }
     let summary: Vec<String> = body
         .lines()
-        .map(|line| line.trim())
+        .map(unframe)
         .filter(|line| !line.is_empty())
         .map(|line| match line.strip_prefix("\u{2022} ") {
             Some(item) => format!("- {item}"),
@@ -362,7 +367,7 @@ fn parse_questions(body: &str) -> Vec<Question> {
 fn split_inline_suggestions(body: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for raw in body.lines() {
-        let line = raw.trim();
+        let line = unframe(raw);
         let marked = ["Q:", "A:", "S:"].iter().any(|mark| line.starts_with(mark));
         match line.find(" S: ") {
             Some(at) if !marked && option_text(line).is_some() => {
@@ -631,5 +636,40 @@ mod tests {
         // The agent kept going after the block, so the block is old.
         let later = "===== RESULT =====\n- Done\n===== END RESULT =====\nOne more thing: I changed my mind.";
         assert!(transcript(later).1.result.is_empty());
+    }
+
+    #[test]
+    fn a_block_inside_a_drawn_frame_is_read() {
+        // Some tools draw every line inside a box: `\u{2502}   text   \u{2502}`.
+        let framed = |line: &str| format!("\u{2502}   {line:<60}\u{2502}");
+        let screen = [
+            "\u{250c}\u{2500}\u{2500}\u{2500}\u{2500}\u{2510}".to_string(),
+            framed("The folder is missing."),
+            framed("===== QUESTIONS ====="),
+            framed("Q: Area"),
+            framed("Which area folder should hold the requirement?"),
+            framed("A: choice"),
+            framed("\u{2022} admin (Recommended)"),
+            framed("\u{2022} user S: admin"),
+            framed("Q: Name"),
+            framed("The feature folder."),
+            framed("A: text"),
+            framed("S: admin/user ===== END QUESTIONS ====="),
+            "\u{2514}\u{2500}\u{2500}\u{2500}\u{2500}\u{2518}".to_string(),
+        ]
+        .join("\n");
+        let (text, ask) = transcript(&screen);
+        assert_eq!(text, "The folder is missing.", "text = {text:?}");
+        assert_eq!(ask.questions.len(), 2, "ask = {ask:?}");
+        assert_eq!(ask.questions[0].options, vec!["admin (Recommended)", "user"]);
+        assert_eq!(ask.questions[0].suggestion, "admin");
+        assert_eq!(ask.questions[1].suggestion, "admin/user");
+        // A result inside a frame too.
+        let done = [
+            framed("===== RESULT ====="),
+            framed("\u{2022} Wrote requirement.html ===== END RESULT ====="),
+        ]
+        .join("\n");
+        assert_eq!(transcript(&done).1.result, "- Wrote requirement.html");
     }
 }

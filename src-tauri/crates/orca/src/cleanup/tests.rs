@@ -28,7 +28,7 @@ if [ "$1" = "status" ]; then
   exit 0
 fi
 if [ "$1" = "worktree" ] && [ "$2" = "list" ]; then
-  printf '%s\n' '{{"ok":true,"result":{{"worktrees":[{{"id":"r1::/tmp/doc","path":"/tmp/doc","displayName":"main","isMainWorktree":true}},{{"id":"r1::/tmp/doc::workspace:w1","path":"/tmp/doc","displayName":"Group: 4 - Task: 12","isMainWorktree":false}}]}}}}'
+  printf '%s\n' '{{"ok":true,"result":{{"worktrees":[{{"id":"r1::/tmp/doc","path":"/tmp/doc","displayName":"main","isMainWorktree":true}},{{"id":"r1::/tmp/doc::workspace:w1","path":"/tmp/doc","displayName":"12-document","isMainWorktree":false}}]}}}}'
   exit 0
 fi
 if [ "$1" = "worktree" ]; then
