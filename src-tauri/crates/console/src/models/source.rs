@@ -35,6 +35,7 @@ impl ModelSource for CursorModels {
         vec![
             model("auto", "Auto", true, CURSOR_MODELS_GROUP),
             model("composer-2.5", "Composer 2.5", false, CURSOR_MODELS_GROUP),
+            model("grok-4.7-high", "Grok 4.7 High", false, CURSOR_MODELS_GROUP),
             model("gpt-5.3-codex", "GPT-5.3 Codex", false, OTHER_MODELS_GROUP),
             model("claude-opus-4-8", "Claude Opus 4.8", false, OTHER_MODELS_GROUP),
         ]

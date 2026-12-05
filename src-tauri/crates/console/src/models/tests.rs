@@ -114,6 +114,10 @@ fn resolve_model_picks_the_default_or_checks_the_id() {
     assert_eq!(resolve_model(&catalog, AiTool::Claude, "").unwrap(), "sonnet");
     assert_eq!(resolve_model(&catalog, AiTool::Claude, " opus ").unwrap(), "opus");
     assert_eq!(
+        resolve_model(&catalog, AiTool::Cursor, "grok-4.7-high").unwrap(),
+        "grok-4.7-high"
+    );
+    assert_eq!(
         resolve_model(&catalog, AiTool::Claude, "gpt").unwrap_err().to_string(),
         "model is not supported"
     );
