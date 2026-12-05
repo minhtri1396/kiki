@@ -30,7 +30,7 @@ A new install has no agents and no repositories. The **Templates** tab fills tho
 
 ### Download a release
 
-Pushing a version tag (`v0.1.0`, `v0.2.0`, and so on) builds the [releases](https://github.com/minhtri1396/kiki/releases). The same page lists the installers and the source archives, **Source code (zip)** and **Source code (tar.gz)**, for a local build.
+A code owner runs the **Release** workflow from the Actions tab on the default branch and enters a version (`0.2.0` or `v0.2.0`). The workflow tags that commit and publishes the [release](https://github.com/minhtri1396/kiki/releases). The same page lists the installers and the source archives, **Source code (zip)** and **Source code (tar.gz)**, for a local build.
 
 | Platform | File |
 | --- | --- |

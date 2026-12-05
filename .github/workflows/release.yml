@@ -1,30 +1,97 @@
-# Build desktop releases for macOS, Windows, and Linux when a version tag is pushed (e.g. v0.1.0).
+# A code owner runs this from the Actions tab, enters a version, and the workflow
+# tags the default branch, then builds macOS, Windows, and Linux installers.
+# GitHub adds Source code (zip) and Source code (tar.gz) to the release itself.
+# Anyone with write access can start a run; the gate stops it unless the actor
+# is a code owner of this file in .github/CODEOWNERS.
 
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, for example 0.2.0 or v0.2.0
+        required: true
+        type: string
 
 permissions:
   contents: write
   security-events: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
+  gate:
+    name: Code owner
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Require a code owner and a valid version
+        id: release
+        env:
+          ACTOR: ${{ github.actor }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/require-codeowner.py
+
+  tag:
+    name: Create release tag
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.gate.outputs.tag }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Refusing to create an unexpected tag"
+            exit 1
+          fi
+          existing=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '{sha:.object.sha,type:.object.type}' 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            esha=$(printf '%s' "$existing" | jq -r .sha)
+            etype=$(printf '%s' "$existing" | jq -r .type)
+            if [ "$etype" = "tag" ]; then
+              esha=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${esha}" --jq .object.sha)
+            fi
+            if [ "$esha" != "$SHA" ]; then
+              echo "::error::Tag ${TAG} already points at ${esha}, not this commit ${SHA}."
+              exit 1
+            fi
+            echo "Tag ${TAG} already points at this commit."
+            exit 0
+          fi
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${TAG}" \
+            -f sha="$SHA" >/dev/null
+          echo "Created ${TAG} at ${SHA}."
+
   trivy:
     permissions:
       contents: read
       security-events: write
+    needs: tag
     uses: ./.github/workflows/trivy-reusable.yml
 
   build:
     name: Build (${{ matrix.platform }})
-    needs: trivy
+    needs: [gate, trivy]
+    env:
+      KIKI_VERSION: ${{ needs.gate.outputs.version }}
+      KIKI_TAG: ${{ needs.gate.outputs.tag }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -60,6 +127,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
@@ -85,7 +158,8 @@ jobs:
 
       - name: Build release bundles
         env:
-          KIKI_VERSION: ${{ github.ref_name }}
+          # AppImage tools unpack and run when the runner has no FUSE.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           set -euo pipefail
           version="${KIKI_VERSION#v}"
@@ -100,7 +174,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
 
-          trivy rootfs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 \
+          trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 \
             src-tauri/target/release/bundle/macos/KIKI.app
 
           dmg="$(find src-tauri/target/release/bundle/dmg -name '*.dmg' -print | head -n1)"
@@ -110,8 +184,8 @@ jobs:
           fi
           trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$dmg"
 
-          cp "$dmg" "release-assets/KIKI-${GITHUB_REF_NAME}-macos.dmg"
-          zip_path="release-assets/KIKI-${GITHUB_REF_NAME}-macos.zip"
+          cp "$dmg" "release-assets/KIKI-${KIKI_TAG}-macos.dmg"
+          zip_path="release-assets/KIKI-${KIKI_TAG}-macos.zip"
           ditto -c -k --sequesterRsrc --keepParent \
             src-tauri/target/release/bundle/macos/KIKI.app "$zip_path"
 
@@ -133,7 +207,7 @@ jobs:
           trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$setup"
 
           ext="${setup##*.}"
-          cp "$setup" "release-assets/KIKI-${GITHUB_REF_NAME}-windows.${ext}"
+          cp "$setup" "release-assets/KIKI-${KIKI_TAG}-windows.${ext}"
 
       - name: Scan and collect Linux artifacts
         if: matrix.platform == 'linux'
@@ -144,20 +218,16 @@ jobs:
           deb="$(find src-tauri/target/release/bundle/deb -name '*.deb' -print | head -n1)"
           appimage="$(find src-tauri/target/release/bundle/appimage -iname '*.AppImage' -print | head -n1)"
 
-          if [ -z "$deb" ] && [ -z "$appimage" ]; then
-            echo "::error::No .deb or .AppImage found"
+          if [ -z "$deb" ] || [ -z "$appimage" ]; then
+            echo "::error::Need both a .deb and an .AppImage"
             exit 1
           fi
 
-          if [ -n "$deb" ]; then
-            trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$deb"
-            cp "$deb" "release-assets/KIKI-${GITHUB_REF_NAME}-linux.deb"
-          fi
+          trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$deb"
+          cp "$deb" "release-assets/KIKI-${KIKI_TAG}-linux.deb"
 
-          if [ -n "$appimage" ]; then
-            trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$appimage"
-            cp "$appimage" "release-assets/KIKI-${GITHUB_REF_NAME}-linux.AppImage"
-          fi
+          trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 "$appimage"
+          cp "$appimage" "release-assets/KIKI-${KIKI_TAG}-linux.AppImage"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
@@ -168,7 +238,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [gate, build]
     runs-on: ubuntu-latest
     steps:
       - name: Download build artifacts
@@ -181,19 +251,25 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: KIKI ${{ github.ref_name }}
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          tag_name: ${{ needs.gate.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: KIKI ${{ needs.gate.outputs.tag }}
+          prerelease: ${{ contains(needs.gate.outputs.tag, '-') }}
+          fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
-            Desktop build for **${{ github.ref_name }}**.
+            Desktop builds for **${{ needs.gate.outputs.tag }}**.
+
+            Install a build from the files below, or download **Source code (zip)** / **Source code (tar.gz)** on this release and build it locally. The repository README has the build steps.
 
             ### Downloads
             | Platform | File |
             | --- | --- |
-            | macOS | `KIKI-${{ github.ref_name }}-macos.dmg` or `.zip` (`KIKI.app`) |
-            | Windows | `KIKI-${{ github.ref_name }}-windows.exe` (or `.msi`) |
-            | Linux | `KIKI-${{ github.ref_name }}-linux.deb` and/or `.AppImage` |
+            | macOS (Apple Silicon) | `KIKI-${{ needs.gate.outputs.tag }}-macos.dmg` or `.zip` (`KIKI.app`) |
+            | Windows (x64) | `KIKI-${{ needs.gate.outputs.tag }}-windows.exe` (or `.msi`) |
+            | Linux (x64) | `KIKI-${{ needs.gate.outputs.tag }}-linux.deb` and `.AppImage` |
+
+            These builds are not code-signed. On macOS, if the system blocks the app, right-click it and choose Open. On Windows, choose More info, then Run anyway. On Linux, run `chmod +x` on the AppImage before opening it.
 
             Built from commit ${{ github.sha }}.
           files: dist/**/*
