@@ -10,7 +10,7 @@ A new install has no agents and no repositories. The **Templates** tab fills tho
 
 | Area | What you get |
 | --- | --- |
-| **Templates** | One setup that creates the agents, repositories, indexes, MCP servers, and tools it lists. You choose each repository folder. **Feature Implementation** is the template KIKI ships. |
+| **Templates** | One setup that creates the agents, repositories, indexes, MCP servers, and tools it lists. You choose each repository folder. **Feature Implementation** is the template KIKI ships. **How agents talk** shows, before you apply a template, what each agent takes, produces, and sends to the others. |
 | **Agents** | One markdown file per agent, grouped by category. Each agent has its own AI tool (Cursor, Claude, Codex, or Gemini), model, and prompt. You can add an agent, write one with AI, or delete one. **Review agents** checks the whole team and offers field updates. |
 | **Agent to agent** | **Agents Coordination** says which agents an agent works with. Each message has when to send, what to send, what the other agent reports back, and how many back-and-forth loops are allowed. |
 | **Agent to repository** | Each agent is given the repositories it may open, a note on what it does there, and an optional read-only flag. Guide files are set on the repository, not on the agent. |
@@ -23,13 +23,30 @@ A new install has no agents and no repositories. The **Templates** tab fills tho
 | **Tasks** | Create tasks, group them under a group (a Jira epic when Jira is on), pick the agents and the AI tool for that start, and send them to the orchestrator. An agent also starts the agents it coordinates with; those wait for a request. The board tracks each agent from pending to completed. |
 | **Agent Orchestration** | Agents are started and coordinated through Orca (the `orca` CLI). Orca is the orchestrator KIKI ships. |
 | **Guardrails** | A hook on each AI tool checks every prompt, command, file, MCP call, and agent call against what that agent was given. It blocks anything else. |
-| **Topology** | A map of each agent, the guardrail, MCP servers, tools, repositories, and indexes it may use. |
+| **Topology** | A map of each agent, the guardrail, MCP servers, tools, repositories, and indexes it may use. In an agent's editor it also has a **Description** view that spells the same setup out in words. |
+| **AI usage** | The **Usage** button on the **Agents** tab shows the plan quota that each installed AI tool CLI reports, so you can see how much is left before you start a task. |
 
 ## Install and run
 
+### Download a release
+
+Pushing a version tag (`v0.1.0`, `v0.2.0`, and so on) builds the [releases](https://github.com/minhtri1396/kiki/releases). The same page lists the installers and the source archives, **Source code (zip)** and **Source code (tar.gz)**, for a local build.
+
+| Platform | File |
+| --- | --- |
+| macOS (Apple Silicon) | `KIKI-<version>-macos.dmg`, or `.zip` with `KIKI.app` |
+| Windows (x64) | `KIKI-<version>-windows.exe` (or `.msi`) |
+| Linux (x64) | `KIKI-<version>-linux.deb` and `KIKI-<version>-linux.AppImage` |
+
+The macOS and Windows files are not code-signed. On macOS, if the system blocks the app, right-click it and choose Open. On Windows, choose More info, then Run anyway. Run `chmod +x` on the AppImage before opening it.
+
+Then install the command line programs you need (see the table below) and open KIKI.
+
+### Build from source
+
 Requirements:
 
-- macOS with the Xcode command line tools (the window uses WebKit, and SQLite is compiled from source, so the build needs a C compiler)
+- A C compiler. On macOS that is the Xcode command line tools (the window uses WebKit, and SQLite is compiled from source). On Linux you also need `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, and `patchelf`.
 - [Rust](https://rustup.rs/)
 - [Node.js](https://nodejs.org/) with `npm` (it only provides the Tauri CLI)
 
@@ -37,7 +54,7 @@ KIKI is a [Tauri](https://tauri.app/) app. From this directory:
 
 ```sh
 npm install
-npm run build     # builds src-tauri/target/release/bundle/macos/KIKI.app (and a .dmg)
+npm run build     # builds the bundles in src-tauri/target/release/bundle/ (on macOS: macos/KIKI.app and a .dmg)
 npm run dev       # runs the app in development mode
 ```
 
@@ -92,6 +109,10 @@ Open the **Templates** tab. A template creates the agents, repositories, indexes
 
 ![Templates](assets/screenshots/templates.png)
 
+Press **How agents talk** on a template to read it first. The dialog lists each agent with what it takes (Input), what it produces (Output), the repositories, MCP servers, and tools it uses, and the messages it sends to other agents. The links at the top jump to each message, such as one agent handing work to another. An agent id in the text opens that agent.
+
+![How agents talk](assets/screenshots/template-talk.png)
+
 Press **Use template**, then for each repository:
 
 - **Folder path** must already exist when **Git URL** is empty. **Browse** picks a folder.
@@ -145,6 +166,9 @@ On the **Tasks** tab, switch between **Board** and **Group**. **New group** is o
 4. **Save** keeps the task as a draft in TODO. A draft can stay on **None**.
 5. **Start on Orca** opens a dialog with the same name. Each turned-on agent has the prompt it will receive. You can edit it, and **Rewrite by AI** can rewrite it. A hint under the agent says whether its Jira epic is included. The epic is left out when Jira is off for that agent, or when that agent's board is not the epic's board. A sub agent says it starts first and waits for a request. **Back** returns to the task. **Start on Orca** in that dialog is what starts the run. KIKI opens an Orca worktree for each repository an agent uses and launches the agent there. Each worktree is named `{task-id}-{repo}`, for example `01ARZ3NDEKTSV4RRFFQ69G5FAV-backend`, and its branch is `feat/{ticket}-{name}-{repo}`. The prompt lists these worktree folders, not the main checkouts. Repositories can have their own git repository, or can be folders inside one git repository. In that second case they share one Orca project, and each still gets its own worktree and branch. Sub agents start before the agent that called them.
 6. The task moves to **In Progress**. Open the card. The name and description are locked, and **Save** and **Start on Orca** are hidden. One tab per agent shows that agent's status: Pending, Doing, Waiting for review, or Completed. While the agent is working, the tab shows its output. An orange dot on a tab means that agent needs you.
+
+   ![Task in progress](assets/screenshots/task-progress.png)
+
 7. When an agent asks a question or finishes, it is **Waiting for review**.
    - **Questions from the agent** (or **Question from the agent**) takes your answer. A question can be a text box, a single choice, several choices, or a set of fields. **Submit answers** or **Submit answer** sends them.
    - **Result** shows what the agent reported. **Approve** marks that agent Completed. Approve appears once the agent reported a result, or its run ended.
@@ -156,13 +180,21 @@ On the **Tasks** tab, switch between **Board** and **Group**. **New group** is o
 
 ### 5. Agents
 
-Set **Usage** to **Advanced**, then open **Agents**. Each card has an AI tool and a model. Click a card to edit it. The trash icon deletes it. The document icon shows the prompt KIKI sends. **New agent** adds one. **Review agents** is next to it.
+Set **Usage** to **Advanced**, then open **Agents**. Each card has an AI tool and a model. Click a card to edit it. The trash icon deletes it. The document icon shows the prompt KIKI sends. **New agent** adds one. **Review agents** and **Usage** are next to it.
+
+**Usage** opens one block per AI tool whose CLI is installed on this computer. **Refresh** on a block reads that tool again. The figures are what the CLI reports:
+
+- **Cursor** and **Claude** show the plan, the period, a used and left percentage for each quota window, and when it resets. Claude must be signed in.
+- **Codex** and **Gemini** have no CLI command that prints plan quota, so their block says so.
+- When a CLI does not print a quota, the block shows why. Each block links to that provider's own usage page.
+
+![Usage](assets/screenshots/usage.png)
 
 A **Diff Jira** badge means that agent's board differs from Settings. **Diff Confluence** means its space or parent page differs.
 
 ![Agents](assets/screenshots/agents.png)
 
-The editor has **Manual** and **Write with AI**.
+When you press **New agent**, the editor opens with **Manual** and **Write with AI**. Opening an existing agent shows the five tabs directly.
 
 **Write with AI** takes a description of what the agent does, which repositories it should use, which agents it should work with, and which MCP servers and tools it needs. **Request AI** fills Prompt, Repositories, Agents Coordination, and Connections from what is already set up here. Name, category, and description stay as you wrote them. The tabs open when it finishes so you can check the fields before you save. The AI tool and model start from **Generate text**.
 
@@ -184,7 +216,11 @@ The editor has **Manual** and **Write with AI**.
 
 ![Connections](assets/screenshots/agent-connections.png)
 
-**Topology** draws what this agent may reach. The same map is on the Topology tab.
+**Topology** draws what this agent may reach, using the dialog as you are filling it in now. The same map is on the Topology tab. Switch to **Description** to read the same agent as text: what it takes, what it produces, how it uses repositories, MCP servers, and tools, and the messages it sends. **Diagram** goes back to the map.
+
+![Agent topology diagram](assets/screenshots/agent-topology.png)
+
+![Agent topology description](assets/screenshots/agent-topology-description.png)
 
 The **On** switch keeps the file but leaves the agent out of task starts.
 
