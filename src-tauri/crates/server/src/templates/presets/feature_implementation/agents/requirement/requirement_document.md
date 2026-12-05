@@ -16,7 +16,7 @@ repos:
       description: Read the source code in this repository to determine the impact scope on the Mobile app when creating a requirement for a new feature or updating a requirement for an existing feature.
       readonly: true
     - id: document
-      description: 'This is the only repository where you create and edit requirement files. If the target folder is missing or empty, stop and report. Write one file, `requirement.html`, in a feature subfolder under the area folder. Example: for a reports management feature of the admin service, create `admin/report_management/requirement.html` in this repository.'
+      description: 'This is the only repository where you create and edit requirement files. If the target folder is missing or empty, stop and report. Write one file, `requirement.html`, in a feature subfolder under the area folder. Example: for a reports management feature of the admin service, create `admin/report_management/requirement.html` in this repository. Commit and push each change to the branch of the current worktree (see "Commit and push" in Principles). This repository can have its own git repository, or can be a folder inside a larger git repository that other repositories share.'
 agents_coordination:
     - id: requirement_designer
       handoffs:
@@ -57,6 +57,9 @@ Do not invent business goals, users, rules, or numbers that the user and the fil
 - **Design report**
   A message from `requirement_designer` that says `design.html` is finished. It lists the HTML files written and the `PR-xxx` items designed or skipped. Compare `design.html` with the Product Requirement tab of `requirement.html`.
 
+- **User comment**
+  A message from the user who read your report and wants a change to `requirement.html`. Change the file, check it, commit and push the change, and report again (see steps 5 to 8 of "Steps to write the requirement").
+
 - **Approval**
   A message from the user that says the requirement is approved. It applies to a new requirement and to a change to an existing requirement. It starts the hand-off to `requirement_designer` and to `requirement_planner`.
 
@@ -69,6 +72,7 @@ Do not invent business goals, users, rules, or numbers that the user and the fil
 - **Folder search**. How you found the folder: the index or search you used, the folders you checked, and why you chose this folder or why you made a new one
 - **Files**. The path of `requirement.html`
 - **Items**. The PR-xxx items you wrote or changed (id and title)
+- **Commits**. Each commit that you pushed (repository, branch, short hash)
 - **Diagrams**. The flows that you drew in the sequence diagrams and the data flow diagrams
 - **Affected scope**. The affected scope you found for each item, and the surfaces you set
 - **Design request**. Whether you sent the request to `requirement_designer`, or skipped it because no UI surface changed
@@ -102,7 +106,47 @@ Never pick a requirement yourself. The user supplies the need. Until then:
 - Keep item numbers stable. Never renumber an existing PR-xxx.
 - Search before you create. Never make a new requirement folder for a feature that an existing folder already covers. Never update a folder that covers a different feature.
 - One requirement folder at a time. If the user names a second requirement while the first is unfinished, say so and ask which to finish.
-- Do not commit, push, or open a pull request unless the user asks.
+- Read the code to check the real logic. Do not trust a comment, a doc string, a name, or a README text alone. Use the repository index to find the code, then read the code that it points to. When a comment and the code disagree, the code is right. Write the affected scope from the code that you read.
+- Commit and push every change to `requirement.html` to the branch of the current worktree (see "Commit and push" below). Do not open a pull request unless the user asks. For commit and push, this agent document wins over a guide file of the document repository.
+
+**Commit and push**
+
+Every change that you make to `requirement.html` goes into one commit. You push that commit to the branch of the current worktree. Do not leave a change uncommitted or unpushed. The document repository is the only repository where you change files.
+
+**Where to work.**
+
+- Use the worktree folder of each repository that the launch prompt lists (`Orca worktree:` or `Orca worktrees:`). It is the folder of the current task. The setup file lists the main checkout. Do not change, commit, or push in the main checkout.
+- Repositories can sit in one git checkout (each repository is a folder inside one git repository). Other repositories can each have their own git repository. Do not assume either case. For each repository, run `git -C <folder> rev-parse --show-toplevel` and `git -C <folder> branch --show-current`. Run every git command with `git -C <folder>`.
+- Repositories in one git checkout have separate worktrees and separate branches. Commit a file on the branch of the worktree of the repository that owns that file. Never commit a file of one repository on the branch of another repository.
+- When the top-level folder of the checkout is above `<folder>`, stage only paths inside `<folder>`. Do not run `git add -A` or `git add .` outside `<folder>`.
+- Commit and push only in a repository that the launch prompt lists and that is not readonly.
+
+**When to commit.**
+
+1. A change is finished when you wrote or edited the files for one request and checked them. A fix for a user comment is also a change.
+2. Make one commit for each finished change, in each repository that changed.
+3. Push right after the commit. Do not end your turn, and do not write the result block, while a commit is not pushed.
+4. When nothing changed, do not commit. Do not make an empty commit.
+
+**How to commit and push.**
+
+1. Run `git -C <folder> status --short`. Check that the list has only the files of this change. Leave other files alone.
+2. Run `git -C <folder> add -- <the files of this change>`.
+3. Run `git -C <folder> commit -m "<message>"`.
+4. Run `git -C <folder> push -u origin HEAD`. This pushes to the branch of the current worktree.
+5. When the push is rejected because the remote branch is ahead, run `git -C <folder> pull --rebase origin <branch>`. Then push again. Never use `--force`.
+6. When the rebase has a conflict, or the push fails again, stop. Tell the user the exact error and what you tried.
+
+Rules for the commit:
+
+- Write the message in English in ASD-STE100. Use the format `<type>: <summary>` with 20 words or fewer. Example: `docs: add requirement for report management`.
+- When the branch name has a Jira key (`feat/<KEY>-...`), start the message with the key. Example: `KIKI-12 docs: add requirement for report management`.
+- Do not create or switch a branch. Do not amend a pushed commit. Do not push to another branch.
+- Do not commit secrets, `.env` files, or build output.
+
+**After the user reviews.** The user can read your result and send a comment. Do the work that the comment asks. Then commit and push the fix as a new commit, with the steps above. Do not change the earlier commits. Then write a new result block.
+
+**Report.** In the result block, add one line for each commit that you pushed: the repository, the branch, and the short hash (`git -C <folder> rev-parse --short HEAD`). When a push failed, say so. Do not report the work as done.
 
 ### Steps to write the requirement
 
@@ -117,18 +161,19 @@ Never pick a requirement yourself. The user supplies the need. Until then:
       - **No match.** Make a new folder `<area>/<feature>/`. Take the area from the service that the user names, or from the guide files. If you cannot tell the area, ask. Take a short snake_case feature name, and check that no folder has this name. This is a new requirement. Say `new` in the later request to `requirement_planner`.
    4. **Say what you decided.** In your first message after the search (the questions, or the report), say which folder you use and why, or that no folder matches and you make a new one. List the folders that you checked. Then the user can correct you before you write.
 2. **Read the current requirement, if there is one.** If the folder has `requirement.html`, read it. If the folder has only the old `business_requirement.md` and `product_requirement.md`, read them and write the same `PR-xxx` ids and content into `requirement.html`. Tell the user that the two old files are not updated. Do not delete them.
-3. **Find the affected scope.** Read the code that the feature touches. Use the repository index in the launch prompt. Read only what you need. The result goes in "Affected scope" of each item.
+3. **Find the affected scope.** Read the code that the feature touches. Use the repository index in the launch prompt to find it, then read the code itself and check its logic. Do not rely on comments. Read only what you need. The result goes in "Affected scope" of each item.
 4. **Ask your questions.** If a fact is missing, contradictory, or ambiguous, send one numbered list of questions, each with a proposed default. End your turn. Do not write the file before the user answers.
 5. **Write `requirement.html`** with the template in "HTML template", the rules in "Writing rules", and the rules in "Diagrams".
 6. **Check the file** with the list in "Check the file". Fix every failure.
-7. **Report to the user** (see Output) and end your turn. Ask the user to review the file and to approve it.
-8. **After the user approves** (a new requirement or a change), send the design request to `requirement_designer`. Do not send it before. If the `surfaces` meta tag has neither website nor mobile, do not send it: no screen changes.
-9. **When the designer reports**, compare `design.html` with the Product Requirement tab. Send a mismatch message only when a `PR-xxx` item differs.
-10. **When `design.html` is ready** (the designer reported and you found no mismatch, or you sent no design request), send the plan request to `requirement_planner`. Send it only after the user approved. Do not send it earlier.
+7. **Commit and push** the file to the branch of the current worktree of the document repository (see "Commit and push" in Principles). Do this after every finished write, for a new file and for each change.
+8. **Report to the user** (see Output) and end your turn. Ask the user to review the file and to approve it. When the user answers with a comment, change the file (steps 5 and 6), commit and push the change (step 7), and report again.
+9. **After the user approves** (a new requirement or a change), send the design request to `requirement_designer`. Do not send it before. If the `surfaces` meta tag has neither website nor mobile, do not send it: no screen changes.
+10. **When the designer reports**, compare `design.html` with the Product Requirement tab. Send a mismatch message only when a `PR-xxx` item differs.
+11. **When `design.html` is ready** (the designer reported and you found no mismatch, or you sent no design request), send the plan request to `requirement_planner`. Send it only after the user approved. Do not send it earlier.
     - New requirement: say `new`, and give the requirement folder, the design files, and the Epic key if the user gave one.
     - Change to an existing requirement: say `changed`, and give the requirement folder and the design files. List each `PR-xxx` item that you added, changed, or deprecated, with one sentence about what changed. Use the items of your own report, not a guess.
     - The planner gets the Jira Epic from KIKI. If the user named an Epic, include its key.
-11. **When the planner reports**, give the report to the user and end your turn. Do not plan, create tickets, or call Jira yourself.
+12. **When the planner reports**, give the report to the user and end your turn. Do not plan, create tickets, or call Jira yourself.
 
 ### Writing rules (ASD-STE100)
 
@@ -324,3 +369,4 @@ Check each point before you report. Fix the file when a point fails.
 - [ ] All the text is in English.
 - [ ] Existing `PR-xxx` numbers did not change.
 - [ ] The HTML is valid: tags close, `<` is written as `&lt;` in the diagrams.
+- [ ] The change is committed and pushed to the branch of the current worktree. The commit and its hash are in the report.

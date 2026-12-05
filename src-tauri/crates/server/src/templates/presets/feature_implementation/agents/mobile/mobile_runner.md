@@ -7,7 +7,7 @@ ai_tool: cursor
 model: auto
 repos:
     - id: mobile
-      description: This is the only repository you read and change. In the agent document, mobile/ means this folder. If the folder is missing or empty, stop and report. Do not read or change the backend, website, or document repositories. It is an Nx monorepo; one ticket can touch one or more projects.
+      description: This is the only repository you read and change. In the agent document, mobile/ means this folder. If the folder is missing or empty, stop and report. Commit and push each change to the branch of the current worktree (see "Commit and push" in Principles). The repository can have its own git repository, or can be a folder inside a larger git repository that other repositories share. Do not read or change the backend, website, or document repositories. It is an Nx monorepo; one ticket can touch one or more projects.
 agents_coordination:
     - id: mobile_reviewer
       handoffs:
@@ -44,6 +44,7 @@ You own the implementation end to end: understand the ticket and the plan that t
 
 - **Parent**. Parent ticket key, parent branch name and parent PR link
 - **Sub-tasks**. For each sub-task: key, branch, PR link, final status, tests run and results
+- **Commits**. Each commit that you pushed (branch and short hash)
 - **Review**. Confirmation that every PR was reviewed (LGTM) by `mobile_reviewer`; sub-task PR merge outcomes
 - **Parent PR**. Whether the parent PR is approved and waiting for the user to merge
 - **Jira status**. Final Jira status of the parent and all sub-tasks
@@ -61,6 +62,48 @@ When you start, read the config and `mcp.json`, and tell the user you are ready.
 - Every behavior change comes with tests.
 - If requirements are ambiguous, contradictory or missing acceptance criteria, ask once (Jira comment or the requester) instead of guessing.
 - Never invent config values. Never commit secrets.
+- Write no comments in code. The code is the comment. Do not add line comments, block comments, or doc comments. Keep a comment only when a tool needs it (a lint or type-check directive, a license header). Good code needs few explanations.
+- Give every method, function, class, struct, type, variable, parameter, and property a name that says exactly what it is or does. Use full words, not abbreviations. Use one name for one meaning. A user or an agent who reads the code later must understand it and check its logic from the names alone. When you want to write a comment, rename the symbol or split the code into a smaller function with a clear name.
+- When you change code, read the code to check the logic and what the change affects: the callers, the callees, the data flow, the tests, and the other projects that use it. Use the repository index to find them, then read the code. Do not trust a comment, a doc string, a name, or a commit message alone. When a comment and the code disagree, the code is right. Remove or fix a comment on a line that you change when it is no longer true.
+- Commit and push every change to the branch that is checked out in the current worktree (see "Commit and push" below). Do not keep a finished change uncommitted or unpushed.
+
+**Commit and push**
+
+Every change that you make goes into one commit. You push that commit to the branch that is checked out in the current worktree. Do not leave a change uncommitted or unpushed. Do not send a review request, and do not write the result block, while a commit is not pushed.
+
+**Where to work.**
+
+- Use the worktree folder of the repository that the launch prompt lists (`Orca worktree:` or `Orca worktrees:`). It is the folder of the current task. The setup file lists the main checkout. Use the worktree folder as `<mobile>`. Do not change, commit, or push in the main checkout.
+- The `mobile` repository can have its own git repository. It can also be a folder inside a larger git repository that other repositories share. Do not assume either case. Run `git -C <mobile> rev-parse --show-toplevel` to find `<git dir>` (see "Git location"). Run every git command with `git -C <git dir>`.
+- Repositories in one git checkout have separate worktrees and separate branches. Commit only files of the `mobile` repository, on the branch of this worktree. Never commit a file of another repository.
+- When `<git dir>` is above `<mobile>`, stage only paths inside `<mobile>`. Do not run `git add -A` or `git add .` outside `<mobile>`.
+
+**When to commit.**
+
+1. A change is finished when you wrote or edited the files for one step of the work and checked them. A step is a part of a sub-task, a whole sub-task, a fix for a review comment, or a fix for a user comment.
+2. Make one commit for each finished change.
+3. Push right after the commit.
+4. When nothing changed, do not commit. Do not make an empty commit.
+
+**How to commit and push.**
+
+1. Run `git -C <git dir> status --short`. Check that the list has only the files of this change. Leave other files alone.
+2. Run `git -C <git dir> add -- <the files of this change>`.
+3. Run `git -C <git dir> commit -m "<message>"`.
+4. Run `git -C <git dir> push -u origin HEAD`. This pushes the branch that is checked out in the worktree.
+5. When the push is rejected because the remote branch is ahead, run `git -C <git dir> pull --rebase origin <branch>`. Then push again. Never use `--force`.
+6. When the rebase has a conflict, or the push fails again, stop. Tell the user the exact error and what you tried.
+
+Rules for the commit:
+
+- Write the message in English in ASD-STE100. Use the format `<type>: <summary>` with 20 words or fewer. Start with the Jira key of the ticket. Example: `BREAD-124 feat: add the ListStores RPC`.
+- Create a branch only when "Branch and PR topology" tells you to. After you create it, push it with the first commit. Do not push to a branch that is not checked out.
+- Do not amend a pushed commit.
+- Do not commit secrets, `.env` files, or build output.
+
+**After a review.** `mobile_reviewer` or the user can ask for a change. Do the work that they ask. Then commit and push the fix as a new commit, with the steps above. Do not change the earlier commits. Then send the re-review request or write the new result block. Add the short hash of the new commit (`git -C <git dir> rev-parse --short HEAD`).
+
+**Report.** In the result block and in the review request, add the branch and the short hash of each commit that you pushed. When a push failed, say so. Do not report the work as done.
 
 ### Step 0 — Load config (mandatory)
 
@@ -132,14 +175,14 @@ Format: `{prefix}/{ticket-id}-{title}`
 
 Find `<git dir>` once, before the first git command, and reuse it:
 
-1. `<mobile>` is the `folder` of the `repos` entry with `kind: mobile`.
-2. Check that `<mobile>/.git` exists (a file or a folder) and run `git -C <mobile> rev-parse --show-toplevel`.
-3. If `<mobile>/.git` exists and the command prints `<mobile>`, `<git dir>` is `<mobile>`.
-4. Otherwise stop and report. Do not guess, and do not use the root folder as the git repository.
+1. `<mobile>` is the worktree folder that the launch prompt lists for the mobile repository. The `folder` of the `repos` entry with `kind: mobile` in the setup file is the main checkout. Do not use it for git commands.
+2. Run `git -C <mobile> rev-parse --show-toplevel`. The command prints the top-level folder of the git repository that holds `<mobile>`.
+3. `<git dir>` is that folder. It is `<mobile>` when the repository has its own git repository. It is a folder above `<mobile>` when the repository is a folder inside a larger git repository.
+4. If the command fails, stop and report. Do not guess, and do not use the root folder as the git repository.
 
-All branches, commits and PRs live in the repository of `<git dir>`. Run every `git` and `gh` command with `<git dir>` as the working directory: sync, branch create, checkout, commit, push, PR create, PR merge, and any status or diff check. For `gh`, run it inside `<git dir>`, or pass `--repo` with the repository of its `origin` remote. The git repository is the folder in the `folder` of the `repos` entry with `kind: mobile`.
+All branches, commits and PRs live in the repository of `<git dir>`. Run every `git` and `gh` command with `<git dir>` as the working directory: sync, branch create, checkout, commit, push, PR create, PR merge, and any status or diff check. For `gh`, run it inside `<git dir>`, or pass `--repo` with the repository of its `origin` remote. The git repository is the one that holds the worktree folder of the `repos` entry with `kind: mobile`.
 
-Never mix the two repositories. One ticket uses one `<git dir>`. Because `mobile/` holds many Nx projects, one branch and one PR can change more than one project, but they are always in the same repository. Change only files in `<git dir>`.
+Never mix the two repositories. One ticket uses one `<git dir>`. Because `mobile/` holds many Nx projects, one branch and one PR can change more than one project, but they are always in the same repository. Change only files in `<mobile>`.
 
 #### Branch and PR topology
 

@@ -2,94 +2,28 @@
 
 KIKI is a desktop app for setting up and running a team of AI agents on your own repositories.
 
-You describe each agent once: its role, the repositories it may touch, the other agents it works with, the MCP servers and CLI tools it may use. KIKI turns that setup into a launch prompt, starts the agents on an agent orchestrator, and checks what they do through guardrails. You also give the agents work from a task board and follow their progress there.
+You describe each agent once: its role, the repositories it may touch, the other agents it works with, and the MCP servers and CLI tools it may use. KIKI turns that setup into a launch prompt, starts the agents on an agent orchestrator, and checks what they do through guardrails. You give the agents work from a task board and follow their progress there.
 
-![Tasks board](assets/screenshots/tasks.png)
+A new install has no agents and no repositories. The **Templates** tab fills those in. **Tasks**, **Team Sharing**, and **Templates** are always on the bar. **Agents**, **Repositories**, and **Topology** appear when **Usage** in Settings is **Advanced**. The team folder is saved on the **Team Sharing** tab.
 
 ## What KIKI does
 
 | Area | What you get |
 | --- | --- |
-| **Agents** | One markdown file per agent, grouped by category. Each agent has its own AI tool (Cursor, Claude, Codex, or Gemini), model, and prompt. You can add an agent or delete one. Roles for requirement, backend, website, and mobile work are included. |
-| **Agent to agent** | **Agents Coordination** says which agents an agent works with. Each link has messages: when to send, what to send, what the other agent reports back, and how many back-and-forth loops are allowed. |
+| **Templates** | One setup that creates the agents, repositories, indexes, MCP servers, and tools it lists. You choose each repository folder. **Feature Implementation** is the template KIKI ships. |
+| **Agents** | One markdown file per agent, grouped by category. Each agent has its own AI tool (Cursor, Claude, Codex, or Gemini), model, and prompt. You can add an agent, write one with AI, or delete one. **Review agents** checks the whole team and offers field updates. |
+| **Agent to agent** | **Agents Coordination** says which agents an agent works with. Each message has when to send, what to send, what the other agent reports back, and how many back-and-forth loops are allowed. |
 | **Agent to repository** | Each agent is given the repositories it may open, a note on what it does there, and an optional read-only flag. Guide files are set on the repository, not on the agent. |
-| **MCP Servers** | Set up Atlassian once in Settings. Jira and Confluence can share one email and API token, or each can use its own. Turn Jira, Confluence, or both on for an agent, with a note on how that agent should use it. KIKI adds those servers to the agent's AI tool before a run. |
-| **Tools** | CLI tools turned on in Settings: GitHub CLI (chosen per agent) and RTK (applies to every agent). |
-| **Repositories** | Document, Backend, Website, and Mobile to start. Add, rename, or delete a repository. Clone one through Git, or point KIKI at an existing folder. A code repository can be an Nx monorepo, and you pick which projects the agents work on. Deleting a repository leaves its folder on disk. |
+| **MCP Servers** | Set up Atlassian in Settings, or while applying a template. Jira and Confluence can share one email and API token, or each can use its own. Turn Jira, Confluence, or both on for an agent, with a note on how that agent should use it. KIKI adds those servers to the agent's AI tool before a run. |
+| **Tools** | CLI tools turned on in Settings: GitHub CLI (chosen per agent) and RTK (applies to every agent). A template can turn GitHub CLI on for the agents it names. |
+| **Repositories** | Add, rename, or delete a repository. Clone one through Git, or point KIKI at an existing folder. A code repository can be an Nx monorepo, and you pick which projects the agents work on. Deleting a repository leaves its folder on disk. |
 | **Team Sharing** | Share agent and repository setups through one shared folder. You decide how that folder is synchronized between team members' computers (Dropbox, iCloud Drive, a network drive, a git repository, or anything else). KIKI compares, and you choose which agents and repositories to copy. |
-| **Indexes** | One-click setup of [CodeGraph](https://github.com/colbymchenry/codegraph) and [Obsidian](https://obsidian.md/) indexes for a repository. Agents query the index first, so they read less code and spend fewer tokens. |
+| **Indexes** | CodeGraph or Obsidian for a repository. A template sets the index and starts setup. Agents query the index first, so they read less code and spend fewer tokens. |
 | **RTK** | Turns on [RTK](https://github.com/rtk-ai/rtk) for Cursor, Claude, Codex, and Gemini. RTK rewrites shell commands so their output is shorter, which cuts input tokens. |
-| **Information providers and CLIs** | Connects to Atlassian (Jira, Confluence) through MCP, and to the GitHub CLI, the RTK CLI, and the Cursor, Claude, Codex, and Gemini CLIs. Settings shows which are installed. |
 | **Tasks** | Create tasks, group them under a group (a Jira epic when Jira is on), pick the agents and the AI tool for that start, and send them to the orchestrator. An agent also starts the agents it coordinates with; those wait for a request. The board tracks each agent from pending to completed. |
-| **Agent Orchestration** | Agents are started and coordinated through Orca (the `orca` CLI). Orca is the only orchestrator supported today. |
+| **Agent Orchestration** | Agents are started and coordinated through Orca (the `orca` CLI). Orca is the orchestrator KIKI ships. |
 | **Guardrails** | A hook on each AI tool checks every prompt, command, file, MCP call, and agent call against what that agent was given. It blocks anything else. |
 | **Topology** | A map of each agent, the guardrail, MCP servers, tools, repositories, and indexes it may use. |
-
-## Screenshots
-
-### Agents
-
-Every agent is a card with its AI tool and model. **New agent** adds one. Click a card to edit it. The trash icon deletes it, and the document icon shows the prompt KIKI sends. The **Team Sharing** card at the top compares this app's agents with your team folder.
-
-![Agents](assets/screenshots/agents.png)
-
-The editor has five tabs.
-
-**Prompt** is Role, Input, Output, Startup behavior, and Principles. KIKI joins those fields into the prompt sent when the agent starts. **Preview** reads a field as markdown. **Rewrite by AI** rewrites it with the AI tool and model chosen under **Generate text** in Settings.
-
-![Prompt](assets/screenshots/agent-prompt.png)
-
-**Repositories** turns on the folders this agent may open, then sets what the agent does there. Guide files are set on the repository card.
-
-![Agent repositories](assets/screenshots/agent-repositories.png)
-
-**Agents Coordination** turns on the agents this one works with, then adds messages. A message has **Send when** and **What to send**. Both are required. A third field says what the other agent reports back.
-
-![Agents Coordination](assets/screenshots/agent-coordination.png)
-
-**Connections** turns on the MCP servers and CLI tools for this agent.
-
-![Connections](assets/screenshots/agent-connections.png)
-
-**Topology** draws what this agent may reach. The same map is on the Topology tab.
-
-### Repositories and indexes
-
-Each repository has a name, a folder, and an optional index. **Add repository** creates one. Rename changes the name and keeps the id. Delete removes it from KIKI and leaves the folder on disk. Turn the index on to set up CodeGraph or Obsidian. **Save** writes folder paths and the Nx projects you selected.
-
-![Repositories](assets/screenshots/repositories.png)
-
-### Tasks
-
-Turn on the agents for a task. An agent also turns on the agents in its Agents Coordination. Those are sub agents: they cannot be turned off on their own, they start first, and they wait for a request. The AI tool and model on a turned-on agent are what this start uses.
-
-![Start a task](assets/screenshots/task-start.png)
-
-### Topology
-
-Select an agent to see what it may reach. Lines go through the guardrail to MCP servers, tools, repositories, coordinating agents, and indexes.
-
-![Topology](assets/screenshots/topology.png)
-
-### Team Sharing
-
-Compare this app's agents and repositories with your own folder or with another member's folder. An arrow opens a list so you choose what to copy. Anything you leave unticked stays as it is.
-
-![Team Sharing](assets/screenshots/team-sharing.png)
-
-### Settings
-
-Settings holds appearance, the workspace, the orchestrator, **Generate text**, the team folder, guardrails, MCP servers, and tools.
-
-![Settings](assets/screenshots/settings.png)
-
-Atlassian covers Jira and Confluence. Jira has a site URL and a board. Confluence has a site URL, a space, and a parent page. Each one can use the shared email and token, or its own.
-
-![MCP Servers](assets/screenshots/settings-mcp.png)
-
-Guardrails apply to every agent. GitHub CLI is chosen per agent. RTK applies to every agent while it is on.
-
-![Guardrails and tools](assets/screenshots/settings-tools.png)
 
 ## Install and run
 
@@ -126,109 +60,172 @@ Put these on `PATH` for the features you use:
 
 ## How to use KIKI
 
-A typical first run, in order:
+A typical first run, in order.
 
 ### 1. Settings
 
-Open Settings with the gear next to the title. Press **Save** to keep changes. **Close** discards them.
+Open Settings with the gear next to the title. Press **Save** to keep Workspace, Agent Orchestration, Generate text, MCP credentials, tools, and guardrails. **Close** discards those unsaved changes. Appearance and Usage apply immediately and stay on this computer. The team folder is saved from the **Team Sharing** tab.
 
-- **Appearance** is Light, Dark, or System. It applies immediately and stays on this computer.
+![Settings](assets/screenshots/settings.png)
+
+- **Usage** is **Normal** or **Advanced**. Advanced shows **Agents**, **Repositories**, and **Topology**. Normal keeps **Tasks**, **Team Sharing**, and **Templates**.
+- **Appearance** is Light, Dark, or System.
 - **Workspace** is a short id: a letter, then letters, digits, `_`, or `-`.
 - **Agent Orchestration** is Orca.
-- **Generate text** is the AI tool and model used by **Rewrite by AI**.
-- **Team folder**: see step 6.
-- **Guardrails**: leave on. KIKI installs the hook into Cursor, Claude, Codex, and Gemini when an agent starts. When a repository has Nx projects selected, a file in another project is blocked.
-- **MCP Servers**: turn on Atlassian, then enter your email and an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens). Turn on Jira, Confluence, or both. Jira needs a site URL and a board. Confluence needs a site URL, a space, and a parent page. **Use a separate email and API token** gives that product its own credentials. A token you leave blank keeps the saved one.
-- **Tools**: turn on GitHub CLI and RTK (see step 5).
+- **Generate text** is the AI tool and model used by **Rewrite by AI**. **Write with AI** and **Review agents** start from this choice and let you pick another tool and model for that run.
 
-### 2. Repositories
+**Guardrails** apply to every agent. Leave them on. KIKI installs the hook into Cursor, Claude, Codex, and Gemini when an agent starts. When a repository has Nx projects selected, a file in another project is blocked.
 
-Open the **Repositories** tab. The first run lists four repositories and leaves each folder empty until you choose one. **Add repository** creates another. Its name starts with a letter and uses letters, digits, spaces, hyphens, or underscores. The id comes from that name. Rename changes the displayed name and keeps the id. Delete removes the repository from KIKI. The folder on disk stays.
+**MCP Servers**: turn on Atlassian, then enter your email and an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens). Turn on Jira, Confluence, or both. Jira needs a site URL and a board. Confluence needs a site URL, a space, and a parent page. **Use a separate email and API token** gives that product its own credentials. A token you leave blank keeps the saved one. A template can fill the same email, token, and site URLs.
 
-| Id | Used by the included roles |
-| --- | --- |
-| backend | Backend developer and reviewer |
-| website | Website developer and reviewer |
-| mobile | Mobile developer and reviewer |
-| document | Document writer, UI designer, and planner |
+![MCP Servers](assets/screenshots/settings-mcp.png)
+
+**Tools**: turn on GitHub CLI and RTK. GitHub CLI is chosen per agent. RTK applies to every agent while it is on. Starting an agent adds the RTK hook to that agent's AI tool when it is missing. Turning RTK off removes the hook from Cursor, Claude, Codex, and Gemini.
+
+![Tools](assets/screenshots/settings-tools.png)
+
+### 2. Templates
+
+Open the **Templates** tab. A template creates the agents, repositories, indexes, MCP servers, and tools it lists. You choose each repository folder. An MCP token is asked for only when this computer does not have one saved yet. A template that is already in use shows **In use**, and **Use template** stays disabled.
+
+**Feature Implementation** is the template KIKI ships. It creates the requirement, backend, website, and mobile agents. It points Backend, Website, and Mobile at CodeGraph and Document at Obsidian. It turns on Atlassian for Jira and Confluence, and turns on GitHub CLI for the developers and reviewers. Website starts divided into the `admin` and `user` services. Each repository gets `AGENTS.md` as a guide file.
+
+![Templates](assets/screenshots/templates.png)
+
+Press **Use template**, then for each repository:
+
+- **Folder path** must already exist when **Git URL** is empty. **Browse** picks a folder.
+- A **Git URL** clones into **Folder path**. Leave **Folder path** empty and KIKI creates the folder next to the app (`docs` for Document, otherwise the repository id). The destination must be empty.
+- **Folder on git** checks out only that folder, plus files at the repository root. Leave it empty to clone the whole repository. It needs a Git URL.
+
+Then enter the Atlassian email, API token (when none is saved), Jira site URL, and Confluence site URL. **Set up** writes the agents that are not already on disk, points each repository at its folder, records the index, and starts index setup. An index that is already in the folder is left as it is. An index that fails to start is reported and does not undo the rest. An agent file that is already there is left as it is, including one you edited.
+
+After this, switch **Usage** to **Advanced** when you want to edit agents, repositories, or the topology.
+
+### 3. Team Sharing
+
+Open the **Team Sharing** tab.
+
+1. Set **Team folder path** to a folder shared by your team, or press **Choose folder**. You choose how that folder is synchronized between computers.
+2. Enter **Your name**. If the folder already has members, pick **Use an existing folder** or **Enter a new name**.
+3. Press **Save**. KIKI copies `.kiki/agents` to `<team>/<name>/agents` and the repository setup to `<team>/<name>/repos`. A name that already exists asks whether to enter a different name or use that folder. If the folder already has agents, KIKI asks whether to copy them into this app or copy this app's agents to the folder.
+
+The tab title shows whose folder you are using. The badge on the tab reads **Matches** or **Not matched**.
+
+![Team Sharing](assets/screenshots/team-sharing.png)
+
+Pick a member and see which agents and repositories differ. Open one to see the diff. An arrow opens a list: tick what to include. Anything you leave unticked stays as it is. **→** copies from this app to your folder. **←** copies from a folder into this app. Your own folder can be copied both ways. Another member's folder is copied into this app only. Each copy asks before it overwrites. If a copied agent uses a repository this app does not have, KIKI asks you to create it or map it to an existing one.
+
+### 4. Tasks
+
+On the **Tasks** tab, switch between **Board** and **Group**.
+
+**Board** shows TODO, In Progress, and Done. **Group ID** filters the board. Done has a From and To date range.
+
+![Tasks board](assets/screenshots/tasks.png)
+
+**Group** lists groups. **New group** asks for a name and a description. When Jira is on, starting work in that group creates a Jira epic on the board chosen in Settings. **Delete** on a group can also delete the Jira ticket.
+
+**New task**:
+
+1. Choose a group. The list searches by name or Jira ticket. **None** leaves the task ungrouped.
+2. Enter a name and a description. **Rewrite by AI** rewrites either field with the tool and model from **Generate text**.
+3. Turn on the agents. An agent also turns on the agents in its Agents Coordination. Those are sub agents. They cannot be turned off on their own, they start first, and they wait for a request. The AI tool and model on a turned-on agent are what this start uses. The document icon shows that agent's prompt.
+
+![Start a task](assets/screenshots/task-start.png)
+
+4. **Save** keeps the task as a draft in TODO.
+5. **Start on Orca** shows the prompt each agent will receive. You can edit it. Nothing starts until you confirm. KIKI opens an Orca worktree for each repository an agent uses and launches the agent there. Each worktree is named `{task-id}-{repo}`, for example `01ARZ3NDEKTSV4RRFFQ69G5FAV-backend`, and its branch is `feat/{ticket}-{name}-{repo}`. The prompt lists these worktree folders, not the main checkouts. Repositories can have their own git repository, or can be folders inside one git repository. In that second case they share one Orca project, and each still gets its own worktree and branch. Sub agents start before the agent that called them.
+6. The task moves to **In Progress**. Each agent shows as Pending, Doing, Waiting for review, or Completed. KIKI shows each agent's thinking and replies.
+7. When an agent asks a question or finishes, it is **Waiting for review**. Reply to it, or press **Approve** to mark it Completed. Approve appears once the agent reported a result, or its run ended. The Document Writer and the three developers (Backend, Website, Mobile) commit each change and push it to the branch of their worktree. When you reply with a comment, the agent fixes it, commits the fix as a new commit, and pushes it.
+8. When every agent is Completed, the task moves to **Done**.
+
+**Delete** removes the task. Tasks that were grouped under it stay, and they are no longer attached to it.
+
+### 5. Agents
+
+Set **Usage** to **Advanced**, then open **Agents**. Each card has an AI tool and a model. Click a card to edit it. The trash icon deletes it. The document icon shows the prompt KIKI sends. **New agent** adds one. **Review agents** is next to it.
+
+![Agents](assets/screenshots/agents.png)
+
+The editor has **Manual** and **Write with AI**.
+
+**Write with AI** takes a description of what the agent does, which repositories it should use, which agents it should work with, and which MCP servers and tools it needs. **Request AI** fills Prompt, Repositories, Agents Coordination, and Connections from what is already set up here. Name, category, and description stay as you wrote them. The tabs open when it finishes so you can check the fields before you save. The AI tool and model start from **Generate text**.
+
+**Manual** uses the five tabs.
+
+**Prompt** is Role, Input, Output, Startup behavior, and Principles. KIKI joins those fields into the prompt sent when the agent starts. An input can have a default value. When the user gives no input at all, the agent asks the user to confirm. **Preview** reads a field as markdown. **Rewrite by AI** rewrites a field with the tool and model from **Generate text**. You see both versions and press **Use** to accept.
+
+![Prompt](assets/screenshots/agent-prompt.png)
+
+**Repositories** turns on the folders this agent may open, then sets what the agent does there. **Readonly** keeps that repository read-only for this agent. Guide files are set on the repository, in the Repositories tab.
+
+![Agent repositories](assets/screenshots/agent-repositories.png)
+
+**Agents Coordination** turns on the agents this one works with, then adds messages. A message has **Send when** and **What to send**. Both are required. A third field says what the other agent reports back. When it is empty, no report is requested. Once it has text, you can allow a back-and-forth exchange of up to 20 loops.
+
+![Agents Coordination](assets/screenshots/agent-coordination.png)
+
+**Connections** turns on the MCP servers and CLI tools for this agent. Each MCP server has a note on how to use it.
+
+![Connections](assets/screenshots/agent-connections.png)
+
+**Topology** draws what this agent may reach. The same map is on the Topology tab.
+
+The **On** switch keeps the file but leaves the agent out of task starts.
+
+**Review agents** sends every agent's prompt, repositories, and the messages between agents to the AI tool you choose. It checks whether the setup is consistent and whether the agents hand work to each other clearly. You then choose which suggested fields to update. **Update selected** writes those fields. Closing the dialog asks you to discard the result or keep it as a draft. The next time you open **Review agents**, a kept draft is shown again.
+
+### 6. Repositories and indexes
+
+Set **Usage** to **Advanced**, then open **Repositories**. Each repository has a name, a folder, and an optional index. **Add repository** creates one. Rename changes the name and keeps the id. Delete removes it from KIKI and leaves the folder on disk. When agents use that repository, the delete dialog lists them.
+
+![Repositories](assets/screenshots/repositories.png)
 
 - **Browse** points a repository at another folder.
-- **Clone repository from git** shows when the folder is empty. Fill **Folder** to check out only that folder (plus files at the repository root). Commit, push, and pull then use that checkout.
-- A repository can be one project or an Nx monorepo. Turn on “This repository is divided into services” when it is split into Nx projects. KIKI finds those projects from each `project.json` `name`. The ones you select are what agents for that repository may use. Agents confirm a project with `npx nx show projects`.
+- **Clone repository from git** shows when the folder is empty. Fill **Folder on git** to check out only that folder (plus files at the repository root). Commit, push, and pull then use that checkout.
+- A repository can be one project or an Nx monorepo. Turn on **This repository is divided into services** when it is split into Nx projects. KIKI finds those projects from each `project.json` `name`. The ones you select are what agents for that repository may use. Agents confirm a project with `npx nx show projects`.
 - **Guide files** are markdown file names for that repository, such as `AGENTS.md`. Add one field per file. When services are selected, each service can use those files or its own list. The launch prompt tells the agent which files to read.
 - **Save** writes the folder paths, the selected projects, and the guide files. Add, rename, and delete apply on their own.
 
-### 3. Indexes
-
-On the same tab, turn **Index tool** on for a repository and choose CodeGraph or Obsidian. KIKI runs the setup in that folder (`codegraph init <folder>` for CodeGraph) and shows the progress.
+Turn **Index tool** on and choose CodeGraph or Obsidian. KIKI runs the setup in that folder (`codegraph init <folder>` for CodeGraph) and shows the progress.
 
 - A repository has one index. Choosing the other one replaces it.
 - A folder that already has `.codegraph` or `.obsidian` is picked up automatically.
-- The refresh icon checks that the index is still there. The bin icon removes it.
+- The refresh icon checks that the index is still there. The bin icon removes it. You can also delete the index folder on disk.
 - The launch prompt gives query instructions only for repositories that have an index. Agents are told to query the index before they search or read files.
 
-### 4. Agents
+The four ids the Feature Implementation template creates:
 
-Open the **Agents** tab. Each card has an AI tool and a model. **New agent** adds one. Click a card to edit it. The trash icon deletes it.
+| Id | Used by the included roles |
+| --- | --- |
+| backend | Backend developer and reviewer. The planner reads it. |
+| website | Website developer and reviewer. The planner reads it. The template divides it into `admin` and `user`. |
+| mobile | Mobile developer and reviewer. The planner reads it. |
+| document | Document writer, UI designer, and planner. The writer is the one who creates files here. The code repositories are read-only for the writer. |
 
-The editor tabs are:
+### 7. Topology
 
-- **Prompt**: Role, Input, Output, Startup behavior, and Principles. KIKI joins them into the prompt. An input can have a default value. When the user gives no input at all, the agent asks the user to confirm. **Preview** reads a field as markdown.
-- **Repositories**: turn a repository on, then set what the agent does there. **Readonly** keeps that repository read-only for this agent. Guide files are set on the repository, in the Repositories tab.
-- **Agents Coordination**: turn on the agents this one works with, then add messages. A message has **Send when** (the condition) and **What to send** (the content). Both are required. A third field says what the other agent reports back. When it is empty, no report is requested. Once it has text, you can allow a back-and-forth exchange of up to 20 loops.
-- **Connections**: the MCP servers this agent may call, with a note on how to use each one, and the CLI tools it may run.
-- **Topology**: the map of what this agent may reach.
-- The **On** switch keeps the file but leaves the agent out of task starts.
+Set **Usage** to **Advanced**, then open **Topology**. Select an agent to see what it may reach. Lines go through the guardrail to MCP servers, tools, repositories, coordinating agents, and indexes.
 
-**Rewrite by AI** on a text field rewrites it with the AI tool and model chosen under **Generate text** in Settings. You see both versions side by side and press **Use** to accept.
-
-The document icon on a card shows the exact prompt KIKI sends to Orca.
-
-### 5. MCP Servers, Tools, and RTK
-
-- Jira and Confluence, once set up in Settings, show on each agent's **Connections** tab. Only the servers turned on for an agent can be used by that agent.
-- **GitHub CLI** is turned on per agent on that same tab.
-- **RTK** applies to every agent while it is on. Starting an agent adds the RTK hook to that agent's AI tool when it is missing. Turning RTK off removes the hook from Cursor, Claude, Codex, and Gemini.
-
-### 6. Team Sharing
-
-1. In Settings, set **Team folder** to a folder shared by your team. You choose how that folder is synchronized between computers.
-2. Enter your name. If the folder already has members, you can pick one or type a new name.
-3. Save. KIKI copies `.kiki/agents` to `<team>/<name>/agents` and the repository setup to `<team>/<name>/repos`.
-
-On the **Agents** tab, open the **Team Sharing** card. Pick a member, see which agents and repositories differ (open one to see the diff), and use the arrows to copy. An arrow opens a list: tick what to include. Anything you leave unticked stays as it is. Your own folder can be copied both ways. Another member's folder is copied into this app only. Each copy asks before it overwrites. If a copied agent uses a repository this app does not have, KIKI asks you to create it or map it to an existing one.
-
-### 7. Tasks
-
-On the **Tasks** tab:
-
-1. **New group** (optional) makes a group. When Jira is on, a Jira epic is created on the board chosen in Settings.
-2. **New task**: enter a name and a description, choose a group, and turn on the agents. An agent also turns on the agents in its Agents Coordination. Those are sub agents. They cannot be turned off on their own, they start first, and they wait for a request. The AI tool and model shown on a turned-on agent are what this start uses.
-3. **Start on Orca** shows the prompt each agent will receive. You can edit it. Nothing starts until you confirm. KIKI opens an Orca worktree for each repository an agent uses and launches the agent there. Sub agents start before the agent that called them.
-4. The task moves to **In Progress**. Each agent shows as Pending, Doing, Waiting for review, or Completed. KIKI shows each agent's thinking and replies.
-5. When an agent asks a question or finishes, it is **Waiting for review**. Reply to it, or press **Approve** to mark it Completed.
-6. When every agent is Completed, the task moves to **Done**.
-
-**Save** keeps a task as a draft in TODO. Switch between **Board** and **Group** to see tasks by status or by group.
-
-### 8. Topology
-
-The **Topology** tab draws what each agent may reach. Select an agent to highlight its guardrail, MCP servers, tools, repositories, coordinating agents, and indexes. The same map is the **Topology** tab inside that agent's editor.
+![Topology](assets/screenshots/topology.png)
 
 ## Reference
 
-### Agent files
+### The Feature Implementation agents
 
-Agents live in `.kiki/agents` next to the app, as `<category>/<id>.md`. Applying the Feature Implementation template writes those files when they are not already there. An agent file that is already there is left as it is, including one you edited. The roles read their repositories, services, collaborators, MCP servers, and Jira board from the launch prompt, so they do not depend on any other config file. A file stores the id, name, description, whether the agent is on, AI tool, model, repositories (with a note), `agents_coordination` (with `handoffs` as `when` and `send` pairs), MCP servers, tools, and the prompt. Guide files live on the repository, in `.kiki/repos`. The prompt body is the sections Role, Input, Output, Startup behavior, and Principles.
+Applying the template writes `.kiki/agents/<category>/<file>.md` when that file is not already there. A file that is already there is left as it is. The roles read their repositories, services, collaborators, MCP servers, and Jira board from the launch prompt.
 
-| Group | Agents | Repository |
+| Group | Agents | What they do |
 | --- | --- | --- |
-| Requirement | Document Writer, UI Designer, Planner | Document. The planner also reads the three code repositories. |
-| Backend | Senior Backend Developer, Backend Reviewer | Backend |
-| Website | Senior Website Developer, Website Reviewer | Website |
-| Mobile | Senior Mobile Developer, Mobile Reviewer | Mobile |
+| Requirement | Document Writer | Writes one `requirement.html` in a feature folder of the document repository. The file has a Business Requirement tab and a Product Requirement tab. Backend, website, and mobile are read-only, so the writer can see impact. When the user approves the file, the writer asks the UI Designer to draw it. |
+| Requirement | UI Designer | Reads the Product Requirement tab of `requirement.html` and writes `design.html` in that folder (or one HTML file per surface). |
+| Requirement | Planner | Reads `requirement.html` and `design.html`, plus the code repositories the requirement touches. Under the Jira epic of the task's group, it creates one Jira Task per team, asks KIKI to mirror each Task, then creates Subtasks after the user reviews the Tasks. |
+| Backend | Senior Backend Developer, Backend Reviewer | The developer implements a backend ticket and opens a pull request. The reviewer reviews that work. |
+| Website | Senior Website Developer, Website Reviewer | The same pair, inside the website repository. |
+| Mobile | Senior Mobile Developer, Mobile Reviewer | The same pair, inside the mobile repository. |
 
-The writer turns a feature into `business_requirement.md` and `product_requirement.md`. The designer turns that into `design.html`. The planner turns the requirement folder into tickets. Each development pair implements and reviews only inside its own repository.
+A folder that still has the older `business_requirement.md` and `product_requirement.md` is read by these agents when `requirement.html` is missing. New work is written as `requirement.html`.
 
 ### Launch prompt
 
@@ -239,20 +236,21 @@ The prompt sent to Orca is the single source of truth for an agent's setup. The 
 - For each collaborator: its agent id and its messages (when to send, what to send, whether to ask for a report and what it must contain, and the loop limit when an exchange can go back and forth). The agent sends a message when its condition is met, not only when its work is done.
 - The MCP servers set on the agent. Jira names the board, and Confluence names the space and parent page.
 - The tools set on the agent.
-- The Jira epic, as a `Jira epic:` block, when the task belongs to a group that has one and the epic is on the agent's board.
+- The Jira epic, when the task belongs to a group that has one and the epic is on the agent's board.
 - The user message, when the task has one.
+- How to ask the user a question the app can show, and how to report that the work is finished so the app can offer **Approve**.
 
-An agent that was turned on only because another agent lists it under Agents Coordination gets a **wait for a request** instruction. It does no work, reads no repository, and calls no Jira tool until a request from that agent reaches it.
+An agent that was turned on only because another agent lists it under Agents Coordination gets a **wait for a request** instruction. It does no work, reads no repository, and calls no Jira tool until a request from that agent reaches it. That agent does not get the input-confirmation check, because its inputs come from the request.
 
 ### Files next to the binary
 
-KIKI writes its files in `.kiki` beside the executable, not in the current working directory. Repository folders stay beside the executable.
+KIKI writes its files in `.kiki` beside the executable, not in the current working directory. Repository folders stay where you point them. A clone with an empty folder path is created beside the executable.
 
 | File | Contents |
 | --- | --- |
-| `.kiki/kiki.yaml` | Workspace, orchestrator, repository folders, selected services, and team folder. |
-| `.kiki/repos/` | One file per repository (`backend.yaml`, `website.yaml`, `mobile.yaml`, `document.yaml`, and one file for each repository you add) with its folder, services, and index. |
-| `.kiki/agents/` | Agent files, `<category>/<id>.md`. |
+| `.kiki/kiki.yaml` | Workspace, orchestrator, repository list, team folder, and the template id once one is applied. |
+| `.kiki/repos/` | One file per repository, with its folder, services, guide files, and index. |
+| `.kiki/agents/` | Agent files, `<category>/<file>.md`. |
 | `.kiki/mcp.yaml` | MCP credentials for this computer. Agents do not read it. |
 | `.kiki/tools.yaml` | Tools and guardrails choices for this computer. Agents do not read it. |
 | `.kiki/kiki.db` | Tasks, groups, and recent runs. |
@@ -276,7 +274,7 @@ The layout follows Tauri v2:
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The web UI (`index.html`, `app.css`, `app.js`, `transport.js`). |
+| `src/` | The web UI (`index.html`, `app.css`, `app.js`, `agent-review.js`, `transport.js`). |
 | `src-tauri/` | The Rust side: `tauri.conf.json`, `capabilities/`, `icons/`, and the `kiki` package (`src/` holds the window, menu, IPC command, loopback HTTP adapter, and command line). |
 | `src-tauri/crates/` | The libraries: `server` (the API and its services), `console` (launch prompts), `store` (SQLite), `jobs` (index setup), `guard` (guardrail policy and hook installers), `mcp`, `tools`, and others. |
 

@@ -61,17 +61,20 @@ pub fn valid_ticket(ticket: &str) -> bool {
 /// The label of the main worktree of a project. The task worktrees sit beside it.
 pub const MAIN_WORKTREE_NAME: &str = "main";
 
-/// TaskWorktreeName is the sidebar name of a task's worktree: `Group: {group_id} - Task: {task_id}`.
-pub fn task_worktree_name(group_id: &str, task_id: &str) -> String {
-    format!("Group: {} - Task: {}", group_id.trim(), task_id.trim())
+/// TaskWorktreeName is the sidebar name of the worktree of one repo of a task: `{task_id}-{repo}`.
+/// Each repo has its own worktree, even when two repos sit in one git checkout, so the name carries the repo.
+pub fn task_worktree_name(task_id: &str, repo: &str) -> String {
+    format!("{}-{}", task_id.trim(), repo.trim())
 }
 
-/// Whether a worktree named `name` belongs to task `task_id`: it is named `... Task: {task_id}`, or it still has
-/// the bare task id because a launch stopped before the worktree was renamed.
-pub(crate) fn names_task_worktree(name: &str, task_id: &str) -> bool {
+/// Whether a worktree named `name` is the worktree of repo `repo` of task `task_id`. It is named
+/// `{task_id}-{repo}`. A worktree from before that name, `Group: {group_id} - Task: {task_id}` or the bare task
+/// id, still counts, so a task that started earlier is found, renamed, and cleaned up.
+pub(crate) fn names_task_worktree(name: &str, task_id: &str, repo: &str) -> bool {
     let name = name.trim();
     let task_id = task_id.trim();
-    !task_id.is_empty() && (name == task_id || name.ends_with(&format!("Task: {task_id}")))
+    !task_id.is_empty()
+        && (name == task_worktree_name(task_id, repo) || name == task_id || name.ends_with(&format!("Task: {task_id}")))
 }
 
 /// FeatureBranch is the git branch for the worktree created for one repo of a task.
@@ -109,12 +112,21 @@ mod tests {
     fn feature_names() {
         let id = "550e8400-e29b-41d4-a716-446655440000";
         let ulid = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-        assert_eq!(task_worktree_name(" 4 ", " 12 "), "Group: 4 - Task: 12");
-        assert!(names_task_worktree("Group: 4 - Task: 12", "12"));
-        assert!(names_task_worktree("Task: 12", "12"), "the older name is still found");
-        assert!(names_task_worktree(" 12 ", "12"));
-        assert!(!names_task_worktree("Group: 4 - Task: 112", "12"));
-        assert!(!names_task_worktree("main", "12") && !names_task_worktree("main", ""));
+        assert_eq!(task_worktree_name(" 12 ", " backend "), "12-backend");
+        assert!(names_task_worktree("12-backend", "12", "backend"));
+        assert!(
+            !names_task_worktree("12-website", "12", "backend"),
+            "another repo of the task was accepted"
+        );
+        assert!(!names_task_worktree("112-backend", "12", "backend"));
+        assert!(
+            names_task_worktree("Group: 4 - Task: 12", "12", "backend"),
+            "the older name is still found"
+        );
+        assert!(names_task_worktree("Task: 12", "12", "backend"));
+        assert!(names_task_worktree(" 12 ", "12", "backend"));
+        assert!(!names_task_worktree("Group: 4 - Task: 112", "12", "backend"));
+        assert!(!names_task_worktree("main", "12", "backend") && !names_task_worktree("main", "", "backend"));
         assert_eq!(MAIN_WORKTREE_NAME, "main");
         assert!(
             valid_task_id(id) && !valid_task_id("550E8400-E29B-41D4-A716-446655440000"),

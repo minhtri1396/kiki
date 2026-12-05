@@ -3351,6 +3351,18 @@ button.task-card:active { cursor: grabbing; }
 
 .task-agent-name { min-width: 0; }
 
+/* The orange dot on a card: this agent is waiting for the user. */
+.task-attention {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: #f0830a;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #f0830a 25%, transparent);
+  vertical-align: baseline;
+}
+
 .task-agent-marks {
   display: flex;
   flex: none;
@@ -3370,11 +3382,6 @@ button.task-card:active { cursor: grabbing; }
   font-size: 0.75rem;
   line-height: 1.35;
   text-align: left;
-}
-
-.task-card .task-log {
-  max-height: 5.5rem;
-  overflow: auto;
 }
 
 .task-dialog-head {

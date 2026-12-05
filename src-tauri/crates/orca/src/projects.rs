@@ -1,12 +1,37 @@
 //! Orca projects: finding, adding and renaming the project that holds one repository folder.
 
 use crate::backend::Backend;
+use crate::names::project_name;
 use crate::paths::same_path;
 use crate::wire::{nd, parse_result};
+use crate::worktrees::locate;
 use anyhow::{anyhow, Result};
 use kiki_util::Ctx;
 use serde::Deserialize;
 use serde_json::json;
+
+/// The Orca project that holds repository `kind`. Orca keeps one project for each git checkout, so repos whose
+/// folders sit in one checkout share a project. It is named after the first of them in kind order, which does
+/// not change when a repo is added or one of them is the only one used. `folders` is every repo as
+/// (kind, folder); a repo without a folder is not in a checkout.
+pub fn repo_project_name(workspace: &str, kind: &str, folders: &[(String, String)]) -> Result<String> {
+    let kind = kind.trim();
+    let mine = folders
+        .iter()
+        .find(|(other, folder)| other.trim() == kind && !folder.trim().is_empty());
+    let Some((_, folder)) = mine else {
+        return project_name(workspace, kind);
+    };
+    let root = locate(folder).root;
+    let first = folders
+        .iter()
+        .filter(|(other, folder)| !other.trim().is_empty() && !folder.trim().is_empty())
+        .filter(|(_, folder)| same_path(&locate(folder).root, &root))
+        .map(|(other, _)| other.trim())
+        .min()
+        .unwrap_or(kind);
+    project_name(workspace, first)
+}
 
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
@@ -202,6 +227,43 @@ esac
             bin: script.to_string_lossy().into_owned(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn repos_in_one_checkout_share_a_project() {
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
+        };
+        let mono = tempfile::tempdir().unwrap();
+        git(mono.path(), &["init", "-q"]);
+        for sub in ["website", "backend"] {
+            std::fs::create_dir(mono.path().join(sub)).unwrap();
+        }
+        let alone = tempfile::tempdir().unwrap();
+        git(alone.path(), &["init", "-q"]);
+        let folders: Vec<(String, String)> = [
+            ("website", mono.path().join("website")),
+            ("backend", mono.path().join("backend")),
+            ("mobile", alone.path().to_path_buf()),
+            ("document", std::path::PathBuf::new()),
+        ]
+        .into_iter()
+        .map(|(kind, folder)| (kind.to_string(), folder.to_string_lossy().into_owned()))
+        .collect();
+        let name = |kind: &str| super::repo_project_name("ws", kind, &folders).unwrap();
+        assert_eq!(name("website"), "kiki-ws-backend");
+        assert_eq!(name("backend"), "kiki-ws-backend");
+        assert_eq!(name("mobile"), "kiki-ws-mobile");
+        assert_eq!(
+            name("document"),
+            "kiki-ws-document",
+            "a repo without a folder keeps its own name"
+        );
     }
 
     fn ensure(client: &Client, root: &str, name: &str) -> anyhow::Result<()> {

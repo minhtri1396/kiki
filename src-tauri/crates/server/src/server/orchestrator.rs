@@ -68,41 +68,64 @@ impl Server {
         let task_id = prep.task_id.clone();
         let readonly = repo_readonly(&prep.agent.repos, &prep.kind);
         let services = prep.snap.repo(&prep.kind).services.clone();
-        // Each other repository is its own git repo, so it gets its own task worktree before the agent starts.
+        let mut prompt = prep.prompt.clone();
+        // Every repository of the agent gets its own task worktree before the agent starts, even when two of them
+        // sit in one git checkout. The prompt then names the worktree folders, so the agent edits, commits and
+        // pushes on the task branch of each repository and never in the main checkout.
         if !prep.task_id.is_empty() {
+            let mut snap = prep.snap.clone();
             for repo in task_repos(prep)? {
-                if repo.kind == prep.kind {
-                    continue;
+                let feature = feature_spec(prep, &repo.kind, repo.branch.clone())?;
+                let folder = client.ensure_task_worktree(ctx, &repo.folder, &repo.project, &feature)?;
+                if repo.kind != prep.kind {
+                    binder.bind(&prep.task_id, &prep.agent.id, &folder, repo.readonly, &repo.services)?;
+                } else {
+                    snap.worktree = folder.clone();
                 }
-                let feature = feature_spec(prep, repo.branch.clone())?;
-                let checkout = client.ensure_task_worktree(ctx, &repo.folder, &repo.project, &feature)?;
-                binder.bind(&prep.task_id, &prep.agent.id, &checkout, repo.readonly, &repo.services)?;
+                if let Some(saved) = snap.repos.iter_mut().find(|saved| saved.kind == repo.kind) {
+                    saved.folder = folder;
+                }
             }
+            prompt = prep.prompt_for(&snap);
         }
         client.on_worktree = Some(std::sync::Arc::new(move |path: &str| {
             binder.bind(&task_id, &agent_id, path, readonly, &services)
         }));
-        client.launch(ctx, &launch_spec(prep)?)
+        client.launch(ctx, &launch_spec(prep, &prompt)?)
     }
 }
 
-/// The Orca launch for `prep`: a plain launch, or a task worktree when the launch belongs to a task.
-fn launch_spec(prep: &LaunchPrep) -> Result<LaunchSpec> {
+/// The Orca launch for `prep` with `prompt`: a plain launch, or a task worktree when the launch belongs to a task.
+fn launch_spec(prep: &LaunchPrep, prompt: &str) -> Result<LaunchSpec> {
     let builder = |project: String| {
         LaunchSpec::builder(prep.tool.id(), &prep.worktree, project, &prep.agent.id)
-            .prompt(&prep.prompt)
+            .prompt(prompt)
             .model(&prep.model)
     };
-    let project = orca::project_name(&prep.snap.workspace_id, &prep.kind)?;
+    let project = project_of(prep, &prep.kind)?;
     if prep.task_id.is_empty() {
         return Ok(builder(project).build());
     }
     let branch = orca::feature_branch(&prep.ticket, &prep.slug, &prep.kind)?;
-    Ok(builder(project).feature(feature_spec(prep, branch)?).build())
+    Ok(builder(project)
+        .feature(feature_spec(prep, &prep.kind, branch)?)
+        .build())
 }
 
-/// The task worktree of `prep` on `branch`: in the sidebar folder of the workspace, named by group and task.
-fn feature_spec(prep: &LaunchPrep, branch: String) -> Result<FeatureSpec> {
+/// The Orca project of repository `kind`. Repositories whose folders sit in one git checkout share one project.
+fn project_of(prep: &LaunchPrep, kind: &str) -> Result<String> {
+    let folders: Vec<(String, String)> = prep
+        .snap
+        .repos
+        .iter()
+        .map(|repo| (repo.kind.clone(), repo.folder.clone()))
+        .collect();
+    orca::repo_project_name(&prep.snap.workspace_id, kind, &folders)
+}
+
+/// The task worktree of repository `repo` of `prep` on `branch`: in the sidebar folder of the workspace, named
+/// `{task id}-{repo}`. The task must have a valid group.
+fn feature_spec(prep: &LaunchPrep, repo: &str, branch: String) -> Result<FeatureSpec> {
     if prep.group_id.trim().is_empty() {
         return Err(anyhow!("Choose a group before starting this task."));
     }
@@ -111,19 +134,19 @@ fn feature_spec(prep: &LaunchPrep, branch: String) -> Result<FeatureSpec> {
     }
     Ok(FeatureSpec {
         folder: orca::workspace_folder_name(&prep.snap.workspace_id)?,
-        group_id: prep.group_id.trim().to_string(),
         task_id: prep.task_id.trim().to_string(),
+        repo: repo.trim().to_string(),
         branch,
     })
 }
 
 fn preview_orca(prep: &LaunchPrep) -> Result<(String, String)> {
-    let project = orca::project_name(&prep.snap.workspace_id, &prep.kind)?;
+    let project = project_of(prep, &prep.kind)?;
     if prep.task_id.is_empty() {
         return Ok((orca_command(prep, &project, None), project));
     }
-    let feature = feature_spec(prep, String::new())?;
-    let worktree = orca::task_worktree_name(&feature.group_id, &feature.task_id);
+    let feature = feature_spec(prep, &prep.kind, String::new())?;
+    let worktree = orca::task_worktree_name(&feature.task_id, &feature.repo);
     let mut command = format!(
         "folder {}\nproject {project}\nworktree {}\nworktree {worktree}\n{}",
         feature.folder,
@@ -131,7 +154,10 @@ fn preview_orca(prep: &LaunchPrep) -> Result<(String, String)> {
         orca_command(prep, &project, Some(&worktree))
     );
     for kind in other_repo_kinds(prep) {
-        command.push_str(&format!("\nworktree {worktree} ({kind})"));
+        command.push_str(&format!(
+            "\nworktree {}",
+            orca::task_worktree_name(&feature.task_id, &kind)
+        ));
     }
     Ok((command, project))
 }
@@ -183,7 +209,7 @@ fn task_repos(prep: &LaunchPrep) -> Result<Vec<TaskRepo>> {
         out.push(TaskRepo {
             kind: kind.to_string(),
             folder: folder.to_string(),
-            project: orca::project_name(&prep.snap.workspace_id, kind)?,
+            project: project_of(prep, kind)?,
             branch: orca::feature_branch(&prep.ticket, &prep.slug, kind)?,
             readonly: repo.readonly,
             services: saved.services.clone(),

@@ -38,6 +38,18 @@ pub struct LaunchPrep {
     pub task_id: String,
     pub group_id: String,
     pub ticket: String,
+    /// What the prompt is built from, kept so a task launch can build it again once the worktrees exist and the
+    /// repositories have their worktree folders.
+    pub body: String,
+    pub peers: Vec<console::Peer>,
+    pub waiting: Vec<console::Requester>,
+}
+
+impl LaunchPrep {
+    /// The launch prompt for the setup `snap`.
+    pub(crate) fn prompt_for(&self, snap: &console::Snapshot) -> String {
+        console::prompt_waiting(&self.agent, &self.body, snap, &self.note, &self.peers, &self.waiting)
+    }
 }
 
 impl Default for LaunchPrep {
@@ -56,6 +68,9 @@ impl Default for LaunchPrep {
             task_id: String::new(),
             group_id: String::new(),
             ticket: String::new(),
+            body: String::new(),
+            peers: Vec::new(),
+            waiting: Vec::new(),
         }
     }
 }
@@ -157,14 +172,8 @@ impl Server {
             tools_ready(&crate::guard::use_ids(&file.tools), &enabled).or_status(400)?;
         }
         snap.worktree = worktree.clone();
-        let prompt = console::prompt_waiting(
-            &agent,
-            &file.prompt,
-            &snap,
-            &note,
-            &launch_peers(&file.works_with),
-            &waiting,
-        );
+        let peers = launch_peers(&file.works_with);
+        let prompt = console::prompt_waiting(&agent, &file.prompt, &snap, &note, &peers, &waiting);
         Ok(LaunchPrep {
             prompt,
             agent,
@@ -178,6 +187,9 @@ impl Server {
             task_id: launch.task_id,
             group_id,
             ticket: launch.ticket,
+            body: file.prompt.clone(),
+            peers,
+            waiting,
         })
     }
 
