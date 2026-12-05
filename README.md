@@ -41,7 +41,7 @@ npm run build     # builds src-tauri/target/release/bundle/macos/KIKI.app (and a
 npm run dev       # runs the app in development mode
 ```
 
-KIKI keeps its files next to the app (see "Files next to the binary"). Open `KIKI.app` and it uses the folder that holds it. In development the files go next to the debug binary, so set the folder yourself: `KIKI_ROOT=$PWD npm run dev`, or pass `--root` to the binary.
+KIKI keeps its files next to the app (see "Files next to the binary"). Open `KIKI.app` and it uses the folder that holds it. That folder is the path under the KIKI title. In development the files go next to the debug binary, so set the folder yourself: `KIKI_ROOT=$PWD npm run dev`, or pass `--root` to the binary.
 
 Options of the binary (after `--` when you use `npm run dev -- --`): `--addr` changes the loopback address (default `127.0.0.1:8787`), `--root` sets the folder for KIKI's files, and `--no-open` serves the web UI at that address without a window.
 
@@ -72,11 +72,11 @@ Open Settings with the gear next to the title. Press **Save** to keep Workspace,
 - **Appearance** is Light, Dark, or System.
 - **Workspace** is a short id: a letter, then letters, digits, `_`, or `-`.
 - **Agent Orchestration** is Orca.
-- **Generate text** is the AI tool and model used by **Rewrite by AI**. **Write with AI** and **Review agents** start from this choice and let you pick another tool and model for that run.
+- **Generate text** is the AI tool and model used by **Rewrite by AI**. That button rewrites a task name, a task description, a prompt field, a repository note, an Agents Coordination note, an MCP note, or a tool note. **Write with AI** and **Review agents** start from this choice and let you pick another tool and model for that run.
 
 **Guardrails** apply to every agent. Leave them on. KIKI installs the hook into Cursor, Claude, Codex, and Gemini when an agent starts. When a repository has Nx projects selected, a file in another project is blocked.
 
-**MCP Servers**: turn on Atlassian, then enter your email and an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens). Turn on Jira, Confluence, or both. Jira needs a site URL and a board. Confluence needs a site URL, a space, and a parent page. **Use a separate email and API token** gives that product its own credentials. A token you leave blank keeps the saved one. A template can fill the same email, token, and site URLs.
+**MCP Servers**: turn on Atlassian, then enter your email and an [Atlassian API token](https://id.atlassian.com/manage-profile/security/api-tokens). Create the token with scopes. Jira needs `read:jira-work`, `write:jira-work`, and `read:jira-user`. Confluence needs `read:confluence-content.all`, `read:confluence-space.summary`, `write:confluence-content`, `search:confluence`, and `read:confluence-user`. Turn on Jira, Confluence, or both. Jira needs a site URL. Search **Board** and pick the board agents use. Confluence needs a site URL. Search **Space**, then **Parent page**. An agent uses these unless that agent picks another board, space, or parent page on its Connections tab. **Use a separate email and API token** gives that product its own credentials. A token you leave blank keeps the saved one. The eye next to the token shows or hides it. A template can fill the same email, token, and site URLs.
 
 ![MCP Servers](assets/screenshots/settings-mcp.png)
 
@@ -110,7 +110,7 @@ Open the **Team Sharing** tab.
 2. Enter **Your name**. If the folder already has members, pick **Use an existing folder** or **Enter a new name**.
 3. Press **Save**. KIKI copies `.kiki/agents` to `<team>/<name>/agents` and the repository setup to `<team>/<name>/repos`. A name that already exists asks whether to enter a different name or use that folder. If the folder already has agents, KIKI asks whether to copy them into this app or copy this app's agents to the folder.
 
-The tab title shows whose folder you are using. The badge on the tab reads **Matches** or **Not matched**.
+The heading is **Team Sharing - using {name} folder**. The tab shows a **Not matched** badge when this app and the team folder differ. The badge is hidden when they match. Each compare block has its own **Matches** or **Not matched** badge.
 
 ![Team Sharing](assets/screenshots/team-sharing.png)
 
@@ -118,33 +118,47 @@ Pick a member and see which agents and repositories differ. Open one to see the 
 
 ### 4. Tasks
 
-On the **Tasks** tab, switch between **Board** and **Group**.
+On the **Tasks** tab, switch between **Board** and **Group**. **New group** is on both.
 
-**Board** shows TODO, In Progress, and Done. **Group ID** filters the board. Done has a From and To date range.
+**Board** shows TODO, In Progress, and Done. The **Group ID** box filters the board. A card shows the group name and, when the group has a Jira epic, that epic key. An orange dot means **Waiting for your answer** or **New result**. Done shows the last 7 days. Change **From** and **To** to see another range. **Last 7 days** puts the range back.
 
 ![Tasks board](assets/screenshots/tasks.png)
 
-**Group** lists groups. **New group** asks for a name and a description. When Jira is on, starting work in that group creates a Jira epic on the board chosen in Settings. **Delete** on a group can also delete the Jira ticket.
+**Group** lists groups, each with its id and, when Jira created one, the epic key.
+
+**New group** asks for a name and a description.
+
+- Jira off: the group is saved with no epic. The dialog says so.
+- Jira on, and a board is chosen in Settings: **Create group** creates a Jira epic on that board, named like the group.
+- Jira on, and no board is chosen: **Create group** stays disabled until you pick a board in Settings.
+
+**Delete** removes the group from the list. Tasks that already use it stay on the board. When the group has an epic, **Also delete Jira ticket** followed by the key deletes that ticket as well. The group stays if Jira refuses.
 
 **New task**:
 
-1. Choose a group. The list searches by name or Jira ticket. **None** leaves the task ungrouped.
+1. Choose a group. The list searches by name or Jira ticket. **None** is allowed on a draft. **Start on Orca** asks you to choose a group first. When the group has an epic, the note under the list names that epic and its board.
 2. Enter a name and a description. **Rewrite by AI** rewrites either field with the tool and model from **Generate text**.
-3. Turn on the agents. An agent also turns on the agents in its Agents Coordination. Those are sub agents. They cannot be turned off on their own, they start first, and they wait for a request. The AI tool and model on a turned-on agent are what this start uses. The document icon shows that agent's prompt.
+3. Turn on the agents. An agent also turns on the agents in its Agents Coordination. Those show a **Sub agent** badge and the line **Sub agent of** the agents that called them. They cannot be turned off on their own, they start first, and they wait for a request. The AI tool and model on a turned-on agent are what this start uses. The document icon shows that agent's prompt.
 
 ![Start a task](assets/screenshots/task-start.png)
 
-4. **Save** keeps the task as a draft in TODO.
-5. **Start on Orca** shows the prompt each agent will receive. You can edit it. Nothing starts until you confirm. KIKI opens an Orca worktree for each repository an agent uses and launches the agent there. Each worktree is named `{task-id}-{repo}`, for example `01ARZ3NDEKTSV4RRFFQ69G5FAV-backend`, and its branch is `feat/{ticket}-{name}-{repo}`. The prompt lists these worktree folders, not the main checkouts. Repositories can have their own git repository, or can be folders inside one git repository. In that second case they share one Orca project, and each still gets its own worktree and branch. Sub agents start before the agent that called them.
-6. The task moves to **In Progress**. Each agent shows as Pending, Doing, Waiting for review, or Completed. KIKI shows each agent's thinking and replies.
-7. When an agent asks a question or finishes, it is **Waiting for review**. Reply to it, or press **Approve** to mark it Completed. Approve appears once the agent reported a result, or its run ended. The Document Writer and the three developers (Backend, Website, Mobile) commit each change and push it to the branch of their worktree. When you reply with a comment, the agent fixes it, commits the fix as a new commit, and pushes it.
+4. **Save** keeps the task as a draft in TODO. A draft can stay on **None**.
+5. **Start on Orca** opens a dialog with the same name. Each turned-on agent has the prompt it will receive. You can edit it, and **Rewrite by AI** can rewrite it. A hint under the agent says whether its Jira epic is included. The epic is left out when Jira is off for that agent, or when that agent's board is not the epic's board. A sub agent says it starts first and waits for a request. **Back** returns to the task. **Start on Orca** in that dialog is what starts the run. KIKI opens an Orca worktree for each repository an agent uses and launches the agent there. Each worktree is named `{task-id}-{repo}`, for example `01ARZ3NDEKTSV4RRFFQ69G5FAV-backend`, and its branch is `feat/{ticket}-{name}-{repo}`. The prompt lists these worktree folders, not the main checkouts. Repositories can have their own git repository, or can be folders inside one git repository. In that second case they share one Orca project, and each still gets its own worktree and branch. Sub agents start before the agent that called them.
+6. The task moves to **In Progress**. Open the card. The name and description are locked, and **Save** and **Start on Orca** are hidden. One tab per agent shows that agent's status: Pending, Doing, Waiting for review, or Completed. While the agent is working, the tab shows its output. An orange dot on a tab means that agent needs you.
+7. When an agent asks a question or finishes, it is **Waiting for review**.
+   - **Questions from the agent** (or **Question from the agent**) takes your answer. A question can be a text box, a single choice, several choices, or a set of fields. **Submit answers** or **Submit answer** sends them.
+   - **Result** shows what the agent reported. **Approve** marks that agent Completed. Approve appears once the agent reported a result, or its run ended.
+   - **Continue** is there when the agent is not waiting on a question. Write what it should do next and press **Send**.
+   The Document Writer and the three developers (Backend, Website, Mobile) commit each change and push it to the branch of their worktree. When you send a comment, the agent fixes it, commits the fix as a new commit, and pushes it.
 8. When every agent is Completed, the task moves to **Done**.
 
-**Delete** removes the task. Tasks that were grouped under it stay, and they are no longer attached to it.
+**Delete** removes the task and its agent runs. The dialog says child tasks stay on the board.
 
 ### 5. Agents
 
 Set **Usage** to **Advanced**, then open **Agents**. Each card has an AI tool and a model. Click a card to edit it. The trash icon deletes it. The document icon shows the prompt KIKI sends. **New agent** adds one. **Review agents** is next to it.
+
+A **Diff Jira** badge means that agent's board differs from Settings. **Diff Confluence** means its space or parent page differs.
 
 ![Agents](assets/screenshots/agents.png)
 
@@ -166,7 +180,7 @@ The editor has **Manual** and **Write with AI**.
 
 ![Agents Coordination](assets/screenshots/agent-coordination.png)
 
-**Connections** turns on the MCP servers and CLI tools for this agent. Each MCP server has a note on how to use it.
+**Connections** turns on the MCP servers and CLI tools for this agent. Each MCP server has a note on how to use it. Jira has a **Board** search. Confluence has **Space** and **Parent page**. The note reads **From Settings** until you pick another one, then **This agent uses its own** board, space, or parent page. **Use from settings** (or **Use Settings** on the search) clears that choice. The agent card then shows **Diff Jira** or **Diff Confluence**.
 
 ![Connections](assets/screenshots/agent-connections.png)
 
@@ -185,14 +199,15 @@ Set **Usage** to **Advanced**, then open **Repositories**. Each repository has a
 - **Browse** points a repository at another folder.
 - **Clone repository from git** shows when the folder is empty. Fill **Folder on git** to check out only that folder (plus files at the repository root). Commit, push, and pull then use that checkout.
 - Opening **Repositories** reads the Nx projects in each folder from each `project.json` `name`. **Check services** reads that folder again. The projects you select are what agents for that repository may use. A folder with no projects has no service list. Agents confirm a project with `npx nx show projects`.
-- **Guide files** are markdown file names for that repository, such as `AGENTS.md`. Add one field per file. When services are selected, each service can use those files or its own list. The launch prompt tells the agent which files to read.
+- **Guide files** are markdown file names for that repository, such as `AGENTS.md`. **Add guide file** adds a row. **Remove** deletes that row. When services are selected, those services use the repository guide files. Tick **uses its own guide files** on a service to give that service its own list. The launch prompt tells the agent which files to read.
 - **Save** writes the folder paths, the selected projects, and the guide files. Add, rename, and delete apply on their own.
 
-Turn **Index tool** on and choose CodeGraph or Obsidian. KIKI runs the setup in that folder (`codegraph init <folder>` for CodeGraph) and shows the progress.
+Turn **Index tool** on and choose CodeGraph or Obsidian. KIKI runs the setup in that folder (`codegraph init <folder>` for CodeGraph; Obsidian registers the vault and checks it with `obsidian`) and shows **Setting up…**.
 
 - A repository has one index. Choosing the other one replaces it.
 - A folder that already has `.codegraph` or `.obsidian` is picked up automatically.
-- The refresh icon checks that the index is still there. The bin icon removes it. You can also delete the index folder on disk.
+- The badge reads **Ready** or **Not ready**. **Not ready** shows a setup button. The tool's page and the command it runs are under the menu.
+- The refresh icon checks that the index is still there. The bin icon opens **Remove CodeGraph** or **Remove Obsidian**. Tick **Also delete** the index folder to remove it from disk.
 - The launch prompt gives query instructions only for repositories that have an index. Agents are told to query the index before they search or read files.
 
 The four ids the Feature Implementation template creates:
@@ -206,7 +221,7 @@ The four ids the Feature Implementation template creates:
 
 ### 7. Topology
 
-Set **Usage** to **Advanced**, then open **Topology**. Select an agent to see what it may reach. Lines go through the guardrail to MCP servers, tools, repositories, coordinating agents, and indexes.
+Set **Usage** to **Advanced**, then open **Topology**. The columns are Agents, Guardrail, MCP Servers, Tools, Repositories, and Indexes. Select an agent. Lines go from that agent through **KIKI guardrail** to the MCP servers, tools, repositories, coordinating agents, and indexes it may use. The legend names each line: Guardrail, MCP Servers, Tool, Repository, Agents Coordination, and Index. The document icon on a node shows that agent's prompt, or what the guardrail checks.
 
 ![Topology](assets/screenshots/topology.png)
 
