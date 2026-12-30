@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/aitool", "crates/yaml", "crates/util", "crates/guard", "crates/mcp", "crates/orca", "crates/teamfolder", "crates/toolchain", "crates/tools", "crates/agentdef", "crates/console", "crates/gitignore", "crates/jobs", "crates/store", "crates/agentfile", "crates/server"]
+members = [".", "crates/aitool", "crates/yaml", "crates/util", "crates/guard", "crates/mcp", "crates/orca", "crates/teamfolder", "crates/toolchain", "crates/tools", "crates/plugin", "crates/agentdef", "crates/console", "crates/gitignore", "crates/jobs", "crates/store", "crates/agentfile", "crates/server"]
 resolver = "2"
 
 [workspace.package]
@@ -33,6 +33,7 @@ kiki-orca = { path = "crates/orca" }
 kiki-teamfolder = { path = "crates/teamfolder" }
 kiki-toolchain = { path = "crates/toolchain" }
 kiki-tools = { path = "crates/tools" }
+kiki-plugin = { path = "crates/plugin" }
 kiki-agentdef = { path = "crates/agentdef" }
 kiki-console = { path = "crates/console" }
 kiki-gitignore = { path = "crates/gitignore" }

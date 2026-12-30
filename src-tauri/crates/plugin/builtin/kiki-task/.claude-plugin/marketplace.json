@@ -1,0 +1,12 @@
+{
+  "name": "kiki-task",
+  "owner": {
+    "name": "KIKI"
+  },
+  "plugins": [
+    {
+      "name": "kiki-task",
+      "source": "./"
+    }
+  ]
+}

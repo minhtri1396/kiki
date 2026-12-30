@@ -1908,6 +1908,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiki-plugin"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "kiki-aitool",
+ "kiki-util",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "kiki-server"
 version = "0.1.0"
 dependencies = [

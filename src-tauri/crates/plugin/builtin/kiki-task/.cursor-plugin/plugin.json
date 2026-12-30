@@ -1,0 +1,7 @@
+{
+  "name": "kiki-task",
+  "displayName": "KIKI task",
+  "description": "Asks the user with a questions block and reports finished work with a result block, so KIKI can show the questions and Approve.",
+  "version": "1.0.0",
+  "skills": "./skills/"
+}

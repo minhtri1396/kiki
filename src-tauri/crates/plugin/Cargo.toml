@@ -1,0 +1,15 @@
+[package]
+name = "kiki-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+kiki-aitool.workspace = true
+kiki-util.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
