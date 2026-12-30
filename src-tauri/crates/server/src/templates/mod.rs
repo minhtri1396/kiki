@@ -46,7 +46,7 @@ const REPO_GUIDES: &[&str] = &["AGENTS.md"];
 const FEATURE: Template = Template {
     id: "feature-implementation",
     name: "Feature Implementation",
-    summary: "The feature team KIKI ships. It creates the requirement, backend, website, and mobile agents, points Backend, Website, and Mobile at CodeGraph and Document at Obsidian, turns on Atlassian for Jira and Confluence, and turns on GitHub CLI for the developers and reviewers.",
+    summary: "The feature team KIKI ships. It creates the requirement, backend, website, and mobile agents, points Backend, Website, and Mobile at CodeGraph and Document at Obsidian, turns on Atlassian for Jira and Confluence, and turns on GitHub CLI for the document writer, the developers, and the reviewers.",
     repos: &[
         TemplateRepo {
             kind: "backend",
@@ -70,6 +70,7 @@ const FEATURE: Template = Template {
         },
     ],
     github_agents: &[
+        "requirement_document",
         "backend_runner",
         "backend_reviewer",
         "website_runner",

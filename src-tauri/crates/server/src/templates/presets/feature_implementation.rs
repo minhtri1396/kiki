@@ -52,7 +52,18 @@ fn not_exist(err: &std::io::Error) -> bool {
     err.kind() == std::io::ErrorKind::NotFound
 }
 
+/// Writes preset files that are not already on disk.
 pub fn install(dir: &str) -> Result<()> {
+    write_files(dir, false)
+}
+
+/// Writes every preset file, replacing a file that is already on disk.
+pub fn overwrite(dir: &str) -> Result<()> {
+    write_files(dir, true)
+}
+
+/// Writes each preset file. An existing file stays unless `replace` is set.
+fn write_files(dir: &str, replace: bool) -> Result<()> {
     fs::create_dir_all(dir)?;
     for (rel, text) in FILES {
         let (category, file) = rel
@@ -63,21 +74,21 @@ pub fn install(dir: &str) -> Result<()> {
             fs::create_dir_all(parent)?;
         }
         match fs::metadata(&path) {
-            Ok(_) => continue,
-            Err(err) if not_exist(&err) => {
-                let tmp = format!("{path}.tmp");
-                fs::write(&tmp, text)?;
-                fs::rename(&tmp, &path)?;
-            }
+            Ok(_) if !replace => continue,
+            Ok(_) => {}
+            Err(err) if not_exist(&err) => {}
             Err(err) => return Err(err.into()),
         }
+        let tmp = format!("{path}.tmp");
+        fs::write(&tmp, text)?;
+        fs::rename(&tmp, &path)?;
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::install;
+    use super::{install, overwrite};
     use std::fs;
 
     #[test]
@@ -101,5 +112,21 @@ mod tests {
         }
         let count = count_md(&agents);
         assert_eq!(count, 9, "expected nine preset agent files");
+    }
+
+    #[test]
+    fn overwrite_replaces_an_agent_file_install_left_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let agents = dir.path().join("agents");
+        let path = agents.to_str().unwrap();
+        install(path).unwrap();
+        let file = agents.join("backend").join("backend_runner.md");
+        fs::write(&file, "local edit\n").unwrap();
+        install(path).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "local edit\n");
+        overwrite(path).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("id: backend_runner"), "{text}");
+        assert!(!text.contains("local edit"), "{text}");
     }
 }

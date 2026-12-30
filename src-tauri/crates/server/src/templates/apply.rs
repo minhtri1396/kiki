@@ -1,5 +1,6 @@
 //! Applying a template: create the missing agents, set each repository folder and index, store the
 //! MCP credentials the user supplied, and turn on the template's tools.
+//! Overwrite writes the template again onto the agents and repositories already on this computer.
 
 use std::fs;
 
@@ -14,7 +15,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{find, presets, repo_title, Template, TemplateRepo};
-use crate::api_error::{ApiResult, OrStatus};
+use crate::api_error::{ApiError, ApiResult, OrStatus};
 use crate::http::{read_json, write_json, Request, Response};
 use crate::Server;
 
@@ -97,6 +98,23 @@ impl Server {
         Ok(write_json(200, &state))
     }
 
+    /// Replaces local agent files and each repository's index and guide files with this template.
+    /// The template must be the one in use. Folders, services, and saved tokens stay.
+    /// Nothing is written until every repository folder from the template is present.
+    pub(crate) fn overwrite_template(&self, id: &str) -> ApiResult<Response> {
+        let template = find(id.trim()).ok_or_else(|| ApiError::not_found("unknown template"))?;
+        let current = self.store.template_id().or_status(500)?;
+        if current != template.id {
+            return Err(ApiError::bad_request("This template is not in use."));
+        }
+        self.template_repos_ready(template)?;
+        self.overwrite_template_agents(template)?;
+        for repo in template.repos {
+            self.refresh_template_repo(repo)?;
+        }
+        Ok(write_json(200, &self.snapshot().or_status(500)?))
+    }
+
     /// Writes catalog agents that are missing, then gives GitHub CLI to the agents the template names.
     fn install_template_agents(&self, template: &Template) -> ApiResult<()> {
         let dir = self.agent_dir().or_status(500)?;
@@ -108,6 +126,32 @@ impl Server {
         let detail = github_detail();
         for id in template.github_agents {
             ensure_agent_tool(&dir, id, "github_cli", &detail).or_status(500)?;
+        }
+        Ok(())
+    }
+
+    /// Replaces the template's agent files, including files the user has edited.
+    fn overwrite_template_agents(&self, template: &Template) -> ApiResult<()> {
+        let dir = self.agent_dir().or_status(500)?;
+        agentfile::ensure(&dir, "cursor").or_status(500)?;
+        presets::overwrite_agents(template.id, &dir).or_status(500)?;
+        Ok(())
+    }
+
+    /// Every repository in the template already has a folder on disk.
+    fn template_repos_ready(&self, template: &Template) -> ApiResult<()> {
+        let snap = self.load().or_status(500)?;
+        for repo in template.repos {
+            let folder = snap.repo(repo.kind).folder;
+            let title = repo_title(repo.kind);
+            let folder = folder.trim();
+            if folder.is_empty() {
+                return Err(ApiError::bad_request(format!("{title} has no folder.")));
+            }
+            match fs::metadata(folder) {
+                Ok(info) if info.is_dir() => {}
+                _ => return Err(ApiError::bad_request(format!("{title} folder {folder} does not exist"))),
+            }
         }
         Ok(())
     }
@@ -124,6 +168,12 @@ impl Server {
             snap = self.persist_repos(snap).or_status(400)?;
         }
         self.store.save_repo_folder(&snap, kind, folder).or_status(400)?;
+        self.refresh_template_repo(repo)
+    }
+
+    /// Sets the template's index and guide files. The folder, services, and per-service guides stay.
+    fn refresh_template_repo(&self, repo: &TemplateRepo) -> ApiResult<()> {
+        let kind = repo.kind;
         let snap = self.load().or_status(500)?;
         self.store.save_repo_index(&snap, kind, repo.index).or_status(400)?;
         let snap = self.load().or_status(500)?;

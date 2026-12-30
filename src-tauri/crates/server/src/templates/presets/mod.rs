@@ -1,4 +1,5 @@
-//! Preset agent files copied when a built-in template is applied on a fresh setup.
+//! Preset agent files a built-in template writes. The first apply leaves a file that is already
+//! on disk. Overwrite replaces those files with the template.
 
 mod feature_implementation;
 
@@ -16,7 +17,17 @@ pub(crate) fn sources(template_id: &str) -> &'static [(&'static str, &'static st
 
 /// Writes preset agent markdown files that are not already on disk.
 pub fn install_agents(template_id: &str, dir: &str) -> Result<()> {
+    write_agents(template_id, dir, false)
+}
+
+/// Writes the template's agent files, replacing any file already on disk.
+pub fn overwrite_agents(template_id: &str, dir: &str) -> Result<()> {
+    write_agents(template_id, dir, true)
+}
+
+fn write_agents(template_id: &str, dir: &str, replace: bool) -> Result<()> {
     match template_id {
+        "feature-implementation" if replace => feature_implementation::overwrite(dir),
         "feature-implementation" => feature_implementation::install(dir),
         _ => Err(anyhow!("unknown template {template_id}")),
     }

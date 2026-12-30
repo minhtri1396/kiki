@@ -34,6 +34,75 @@ You read the requirement, choose the UI system for each surface, and write desig
 - `website` under `docs/admin/` means admin web. `mobile` means the user app. `backend` and `agents` are not screens. Ignore them for the visual system.
 - If the evidence maps to both admin web and the user app, ask which surface to design. Design both only after the user says so. If the evidence maps to neither, ask. Do not pick a UI system because a folder name looks close.
 - When the user confirms both surfaces, write one HTML file per surface so the stylesheets do not clash: `design.admin-web.html` with the admin web UI system and `design.user-app.html` with the user app UI system. For one surface, write `design.html`, or the file name that the guide files require.
+- Split the design by `PR-xxx` (see "Feature tabs"). One tab is one item. The content under the selected tab is only that item.
+
+## Feature tabs
+
+Each design file has one tab for each `PR-xxx` that you design. The reader selects a feature, and the content under that tab is the design of that feature. The tab bar is for the reader of the file. It is not a control of the product. Do not draw it inside a screen frame.
+
+Use this structure in `design.html`, `design.admin-web.html`, and `design.user-app.html`. Keep the ids. Put the designed screens, states, and flow of the item inside its panel.
+
+```html
+<nav id="feature-tabs" aria-label="Features">
+  <div role="tablist">
+    <button type="button" role="tab" id="tab-pr-001" aria-controls="panel-pr-001" aria-selected="true">PR-001: {Short title}</button>
+    <button type="button" role="tab" id="tab-pr-002" aria-controls="panel-pr-002" aria-selected="false" tabindex="-1">PR-002: {Short title}</button>
+  </div>
+</nav>
+<section role="tabpanel" id="panel-pr-001" aria-labelledby="tab-pr-001" data-item="PR-001">
+  <!-- Screens, states, and flow of PR-001 only. -->
+</section>
+<section role="tabpanel" id="panel-pr-002" aria-labelledby="tab-pr-002" data-item="PR-002" hidden>
+  <!-- Screens, states, and flow of PR-002 only. -->
+</section>
+```
+
+```css
+#feature-tabs { position: sticky; top: 0; z-index: 100; background: #fff; }
+#feature-tabs [role=tablist] { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #d0d7de; background: #fff; }
+#feature-tabs [role=tab] { padding: 8px 16px; border: 0; background: none; font: inherit; cursor: pointer; border-bottom: 3px solid transparent; }
+#feature-tabs [role=tab][aria-selected=true] { border-color: #0969da; font-weight: 600; }
+.kiki-frame, .kiki-frame__screen { isolation: isolate; }
+```
+
+```html
+<script>
+  const bar = document.getElementById('feature-tabs');
+  const tabs = [...bar.querySelectorAll('[role=tab]')];
+  const panelOf = (tab) => document.getElementById(tab.getAttribute('aria-controls'));
+  function show(tab) {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      panelOf(t).hidden = !on;
+    });
+  }
+  tabs.forEach((t) => t.addEventListener('click', () => show(t)));
+  const target = location.hash ? document.querySelector(location.hash) : null;
+  const fromHash = target && (target.getAttribute('role') === 'tabpanel' ? target : target.closest('[role=tabpanel]'));
+  const tab = fromHash && tabs.find((t) => panelOf(t) === fromHash);
+  show(tab || tabs[0]);
+</script>
+```
+
+Rules:
+
+- One tab for each `PR-xxx` that you design, in number order. The label is the item heading, for example `PR-001: {Short title}`. A file with one item still has one tab.
+- The panel holds only that item. Do not put two items in one panel.
+- Skip a deprecated item. It gets no tab.
+- Scope the tab CSS to `#feature-tabs`. Do not style every `[role=tab]` on the page. A screen of the product can have its own tabs.
+- Keep `#feature-tabs` sticky at the top of the window (`position: sticky; top: 0; z-index: 100`). When the reader scrolls, the tabs stay visible and stay above every screen, including a sidebar. Give the bar a solid background so the screens do not show through it. Put class `kiki-frame` on each screen frame and `kiki-frame__screen` on each screen, and set `isolation: isolate` on those two classes, so a sidebar or a dialog inside a screen cannot cover the tabs. These two classes belong to this design file. Do not use a class name from the UI system for them. Do not put `#feature-tabs` inside an element whose `overflow` is not `visible`, because that stops `sticky`. Do not use `position: fixed` on a screen inside a panel.
+- The script controls only the buttons inside `#feature-tabs`. On load, open the tab whose panel is `location.hash` or contains that element. Otherwise open the first tab.
+- When you update one item, change that panel only. Leave the other panels as they are. Add or remove a tab when you add or remove an item.
+- The page title and the UI system stay above the tab list. The UI system styles the screens inside the panels.
+
+Check before you report:
+
+- [ ] Each designed `PR-xxx` has one tab and one panel. The panel id is `panel-pr-001` for `PR-001`.
+- [ ] The content under a tab is only that item.
+- [ ] A click on a tab shows that item and hides the others.
+- [ ] When the page is scrolled, the feature tabs stay visible at the top of the window. Each screen frame has class `kiki-frame` and each screen has class `kiki-frame__screen`, so a sidebar inside a screen does not cover the tabs.
 
 ## Startup behavior
 

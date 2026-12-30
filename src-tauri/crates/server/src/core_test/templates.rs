@@ -115,7 +115,15 @@ fn the_list_names_feature_implementation_and_asks_for_a_missing_token() {
         "repos = {repos:?}"
     );
     assert!(writer["mcps"].as_array().unwrap().is_empty(), "writer mcps");
-    assert!(writer["tools"].as_array().unwrap().is_empty(), "writer tools");
+    assert!(
+        writer["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["id"] == "github_cli" && tool["name"] == "GitHub CLI"),
+        "writer tools = {}",
+        writer["tools"]
+    );
     let sends = writer["sends"].as_array().unwrap();
     assert!(
         sends.iter().any(|message| {
@@ -190,7 +198,11 @@ fn applying_feature_implementation_sets_agents_repos_mcp_and_tools() {
         .iter()
         .find(|agent| agent["id"] == "requirement_document")
         .unwrap();
-    assert!(writer["tools"].as_array().unwrap().is_empty());
+    assert!(writer["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool["id"] == "github_cli"));
     assert!(
         writer["inputs"]
             .as_array()
@@ -260,6 +272,84 @@ fn applying_feature_implementation_sets_agents_repos_mcp_and_tools() {
 
     let list: Vec<Value> = serde_json::from_str(&serve(&app, "GET", "/api/templates", None)).unwrap();
     assert_eq!(list[0]["active"], true);
+}
+
+#[test]
+fn overwriting_the_template_in_use_replaces_local_agents_and_repositories() {
+    let app = new_test_server();
+    let (status, text) = call(&app, "POST", "/api/templates/missing/overwrite", "");
+    assert_eq!(status, 404, "{text}");
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation/overwrite", "");
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("not in use"), "{text}");
+
+    let body = apply_body(&app.root, "token-1");
+    serve(
+        &app,
+        "POST",
+        "/api/templates/feature-implementation",
+        Some(body.as_bytes()),
+    );
+
+    let dir = app.agent_dir().unwrap();
+    let mut file = kiki_agentfile::find(&dir, "requirement_document").unwrap().unwrap();
+    file.prompt = "Custom prompt line.\n".to_string();
+    kiki_agentfile::save(&dir, "requirement_document", &file).unwrap();
+
+    let snap = app.load().unwrap();
+    app.store
+        .save_repo_layout(
+            &snap,
+            "backend",
+            true,
+            &["api".to_string()],
+            &["NOTES.md".to_string()],
+            &[],
+        )
+        .unwrap();
+    let snap = app.load().unwrap();
+    let folder = snap.repo("backend").folder.clone();
+    app.store.save_repo_index(&snap, "backend", "obsidian").unwrap();
+
+    let raw = serve(
+        &app,
+        "POST",
+        "/api/templates/feature-implementation/overwrite",
+        Some(b"{}"),
+    );
+    let state: Value = serde_json::from_str(&raw).unwrap();
+    let kept = kiki_agentfile::find(&dir, "requirement_document").unwrap().unwrap();
+    assert!(
+        kept.prompt.contains("Requirement Document Writer"),
+        "prompt was not replaced: {}",
+        kept.prompt
+    );
+    assert!(!kept.prompt.contains("Custom prompt line"), "custom prompt stayed");
+
+    let backend = state["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|repo| repo["kind"] == "backend")
+        .unwrap();
+    assert_eq!(backend["index"], "codegraph");
+    assert_eq!(backend["guides"].as_array().unwrap()[0], "AGENTS.md");
+    assert_eq!(backend["folder"], folder);
+    assert_eq!(backend["services"].as_array().unwrap()[0], "api");
+    assert_eq!(state["atlassian"]["apiTokenSet"], true);
+
+    fs::remove_dir_all(&folder).unwrap();
+    file = kiki_agentfile::find(&dir, "requirement_document").unwrap().unwrap();
+    file.prompt = "Custom prompt line.\n".to_string();
+    kiki_agentfile::save(&dir, "requirement_document", &file).unwrap();
+    let (status, text) = call(&app, "POST", "/api/templates/feature-implementation/overwrite", "");
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("does not exist"), "{text}");
+    let kept = kiki_agentfile::find(&dir, "requirement_document").unwrap().unwrap();
+    assert_eq!(
+        kept.prompt, "Custom prompt line.\n",
+        "a missing folder still overwrote agents"
+    );
 }
 
 #[test]

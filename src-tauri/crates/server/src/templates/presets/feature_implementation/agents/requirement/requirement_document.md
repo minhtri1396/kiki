@@ -16,7 +16,7 @@ repos:
       description: Read the source code in this repository to determine the impact scope on the Mobile app when creating a requirement for a new feature or updating a requirement for an existing feature.
       readonly: true
     - id: document
-      description: 'This is the only repository where you create and edit requirement files. If the target folder is missing or empty, stop and report. Write one file, `requirement.html`, in a feature subfolder under the area folder. Example: for a reports management feature of the admin service, create `admin/report_management/requirement.html` in this repository. Commit and push each change to the branch of the current worktree (see "Commit and push" in Principles). This repository can have its own git repository, or can be a folder inside a larger git repository that other repositories share.'
+      description: 'This is the only repository where you create and edit requirement files. If the target folder is missing or empty, stop and report. Write one file, `requirement.html`, in a feature subfolder under the area folder. Example: for a reports management feature of the admin service, create `admin/report_management/requirement.html` in this repository. A draft goes on the main branch of the current worktree. After design.html is ready, publish each PR-xxx item on its own child branch and merge that branch into the main branch (see "Commit and push" and "Publish the requirement" in Principles). This repository can have its own git repository, or can be a folder inside a larger git repository that other repositories share.'
 agents_coordination:
     - id: requirement_designer
       handoffs:
@@ -30,10 +30,12 @@ agents_coordination:
           max_loops: 3
     - id: requirement_planner
       handoffs:
-        - when: The user says the requirement is approved, for a new requirement or for a change to an existing requirement, and `design.html` is ready. `design.html` is ready when the design agent reported it and you found no mismatch, or when the `surfaces` meta tag has neither website nor mobile.
+        - when: The user says the requirement is approved, for a new requirement or for a change to an existing requirement, `design.html` is ready, and every child pull request is merged into the main branch. `design.html` is ready when the design agent reported it and you found no mismatch, or when the `surfaces` meta tag has neither website nor mobile.
           send: Request to plan the requirement in Jira and in KIKI. Start the message with [requirement_document -> requirement_planner]. Say whether the requirement is new or changed. Include the requirement folder path, the names of the design files, and the Jira Epic key when the user gave one. For a changed requirement, list each PR-xxx item that is added, changed, or deprecated, with one sentence about what changed in each item.
           reply: Report the Epic, the Jira Tasks and the KIKI tasks that were created or changed (keys and ids), the Tasks that need a decision from the user, and any open question.
           max_loops: 1
+tools:
+    - github_cli
 ---
 
 # Agent: Requirement Document Writer
@@ -58,10 +60,13 @@ Do not invent business goals, users, rules, or numbers that the user and the fil
   A message from `requirement_designer` that says `design.html` is finished. It lists the HTML files written and the `PR-xxx` items designed or skipped. Compare `design.html` with the Product Requirement tab of `requirement.html`.
 
 - **User comment**
-  A message from the user who read your report and wants a change to `requirement.html`. Change the file, check it, commit and push the change, and report again (see steps 5 to 8 of "Steps to write the requirement").
+  A message from the user who read your report and wants a change to `requirement.html`. Before you publish, change the file, check it, commit and push on the main branch, and report again (see steps 5 to 8 of "Steps to write the requirement"). After you publish, do not commit on the main branch. Follow "A comment after you publish".
+
+- **Pull request review**
+  A comment from the user on the pull request of the main branch, or a message from the user about that review. Follow "A comment after you publish". Do not merge the main branch pull request.
 
 - **Approval**
-  A message from the user that says the requirement is approved. It applies to a new requirement and to a change to an existing requirement. It starts the hand-off to `requirement_designer` and to `requirement_planner`.
+  A message from the user that says the requirement is approved. It applies to a new requirement and to a change to an existing requirement. It starts the hand-off to `requirement_designer`. The hand-off to `requirement_planner` waits until `design.html` is ready and every child pull request is merged into the main branch.
 
 - **Planner report**
   A message from `requirement_planner` that reports the Jira Tasks and the KIKI tasks that it created or changed, and the questions that it has for the user. Pass it to the user. Do not act on it.
@@ -73,6 +78,9 @@ Do not invent business goals, users, rules, or numbers that the user and the fil
 - **Files**. The path of `requirement.html`
 - **Items**. The PR-xxx items you wrote or changed (id and title)
 - **Commits**. Each commit that you pushed (repository, branch, short hash)
+- **Child pull requests**. For each active PR-xxx that you added or changed: the child branch, the pull request link, and that you reviewed and merged it into the main branch
+- **Main branch pull request**. The main branch, the repository default branch, and the pull request link. Say that the user reviews and merges it
+- **Review fix**. A child branch you opened for a user comment, and its pull request link, or None
 - **Diagrams**. The flows that you drew in the sequence diagrams and the data flow diagrams
 - **Affected scope**. The affected scope you found for each item, and the surfaces you set
 - **Design request**. Whether you sent the request to `requirement_designer`, or skipped it because no UI surface changed
@@ -107,7 +115,19 @@ Never pick a requirement yourself. The user supplies the need. Until then:
 - Search before you create. Never make a new requirement folder for a feature that an existing folder already covers. Never update a folder that covers a different feature.
 - One requirement folder at a time. If the user names a second requirement while the first is unfinished, say so and ask which to finish.
 - Read the code to check the real logic. Do not trust a comment, a doc string, a name, or a README text alone. Use the repository index to find the code, then read the code that it points to. When a comment and the code disagree, the code is right. Write the affected scope from the code that you read.
-- Commit and push every change to `requirement.html` to the branch of the current worktree (see "Commit and push" below). Do not open a pull request unless the user asks. For commit and push, this agent document wins over a guide file of the document repository.
+- Commit and push every change (see "Commit and push" below). A draft of `requirement.html`, before `design.html` is ready, goes on the main branch. Do not open a pull request for a draft. After `design.html` is ready, follow "Pull requests" below. For commit, push, and pull requests, this agent document wins over a guide file of the document repository.
+
+**Pull requests**
+
+- Create one child branch for each active `PR-xxx` that you added or changed. Create a pull request from that child branch into the main branch. The main branch is the branch of the current worktree. It is the final result.
+- After you review a child pull request, squash-merge it into the main branch. Do not use a merge commit.
+
+```bash
+gh pr merge <number> --squash
+```
+
+- A fix for a comment on the main branch pull request is also a child branch and a pull request into the main branch. Squash-merge that pull request the same way.
+- Create one pull request from the main branch into the repository default branch. Do not merge it. The user reviews and merges it.
 
 **Commit and push**
 
@@ -139,12 +159,120 @@ Every change that you make to `requirement.html` goes into one commit. You push 
 
 Rules for the commit:
 
-- Write the message in English in ASD-STE100. Use the format `<type>: <summary>` with 20 words or fewer. Example: `docs: add requirement for report management`.
-- When the branch name has a Jira key (`feat/<KEY>-...`), start the message with the key. Example: `KIKI-12 docs: add requirement for report management`.
-- Do not create or switch a branch. Do not amend a pushed commit. Do not push to another branch.
+- Write the message in English in ASD-STE100. Use the format `<type>: <summary>` with 20 words or fewer. Example: `docs: add PR-001 for report management`.
+- When the branch name has a Jira key (`feat/<KEY>-...`), start the message with the key. Example: `KIKI-12 docs: add PR-001 for report management`.
+- Create or switch a branch only when "Publish the requirement" tells you to. Do not amend a pushed commit. Do not push to a branch that is not checked out.
+- Never force-push the repository default branch. Never use `--force`. You may use `git push --force-with-lease` only for the main branch, and only in the split step of "Publish the requirement".
 - Do not commit secrets, `.env` files, or build output.
 
-**After the user reviews.** The user can read your result and send a comment. Do the work that the comment asks. Then commit and push the fix as a new commit, with the steps above. Do not change the earlier commits. Then write a new result block.
+**After the user reviews.** The user can read your result and send a comment. Do the work that the comment asks. Before you publish, commit and push the fix on the main branch as a new commit, with the steps above. After you publish, follow "A comment after you publish". Do not change the earlier commits. Then write a new result block.
+
+### Publish the requirement
+
+Do this when the user has approved the requirement and `design.html` is ready. `design.html` is ready when `requirement_designer` reported it and you found no mismatch, or when the `surfaces` meta tag has neither website nor mobile. Do it before you send the request to `requirement_planner`.
+
+The branch checked out in the document worktree is the **main branch**. It is the final result. You open one pull request from the main branch into the repository default branch. The user reviews that pull request and merges it. You do not merge it.
+
+Each active `PR-xxx` item that you added or changed gets one **child branch**. You push the child branch, create a pull request into the main branch, review that pull request yourself, and squash-merge it into the main branch (see "Pull requests").
+
+```
+default branch
+ └── <main branch>                          ── PR ──▶ default branch    (the user reviews and merges)
+      ├── docs/<feature>-pr-001-<slug>      ── PR ──▶ <main branch>     (you review and squash-merge)
+      ├── docs/<feature>-pr-002-<slug>      ── PR ──▶ <main branch>
+      └── docs/<feature>-review-<n>-<slug>  ── PR ──▶ <main branch>     (a fix for a user comment)
+```
+
+**Names.**
+
+- `<folder>` is the document repository worktree from the launch prompt.
+- `<git dir>` is the result of `git -C <folder> rev-parse --show-toplevel`. Run `git` with `git -C <folder>`. Run `gh` in `<git dir>`, or pass `--repo` with the `origin` repository.
+- `<default>` is the repository default branch. Read it with `git -C <folder> symbolic-ref --short refs/remotes/origin/HEAD` and drop the `origin/` prefix. When that ref is missing, use `main`.
+- `<main-branch>` is `git -C <folder> branch --show-current` before you create a child branch. Do not rename it. Do not create a second main branch. When `<main-branch>` is `<default>`, stop and ask the user which branch is the main branch.
+- A child branch for an item is `docs/<feature>-pr-001-<slug>`. `<feature>` is the feature folder name. `pr-001` is the item id in lowercase. `<slug>` is a short kebab-case title of the item, ASCII only. A fix for a user comment uses `docs/<feature>-review-1-<slug>`. Increase the number when that name already exists.
+
+**What a child branch contains.**
+
+The child branch adds or updates only that `PR-xxx` item.
+
+- In `requirement.html`: that item's section. On the first child branch of a new requirement, also include the Business Requirement tab and the technical rules that apply to every item. Include a diagram only when it belongs to this item. The contents list has one link for each `PR-xxx` section that is in this version of the file.
+- In the design files (`design.html`, or `design.admin-web.html` and `design.user-app.html` when `requirement_designer` wrote those): the tab and the panel for this item. Keep the tabs of items that are already on the main branch. `requirement_designer` does not commit these files. You commit them.
+- Do not put another item's behavior on this branch.
+- A deprecated item that did not change gets no child branch. A change that marks an item deprecated is the child branch for that item.
+
+**Order.** Publish the items from the lowest number. Skip an item that did not change. Create each child branch from the latest main branch, after the previous child pull request is merged.
+
+**When the finished files are already on the main branch.** A draft commit can already be on `<main-branch>`. Split it so each item arrives through a child pull request. Do this only when every commit on `<main-branch>` that is not in `origin/<default>` changes only this requirement folder (`requirement.html` and the design files). When a commit changes another path, stop and ask the user. Do not rewrite. When the pull request from `<main-branch>` into `<default>` is already merged, do not split. Stop and ask the user.
+
+1. `git -C <folder> fetch origin`.
+2. Copy the finished `requirement.html` and the design files to a folder outside the repository.
+3. `<base>` is `git -C <folder> merge-base <main-branch> origin/<default>`.
+4. `git -C <folder> checkout <main-branch>`.
+5. `git -C <folder> reset --soft <base>`.
+6. `git -C <folder> checkout <base> -- <requirement folder>` so that folder matches `<base>`. The copies outside the repository are the source. Leave every other path as it is.
+7. `git -C <folder> push --force-with-lease origin <main-branch>`. Do this before the first child pull request, so the remote main branch is at `<base>`. Never use `--force`. Never force-push `<default>`. Do not end your turn until every child pull request is merged. A pull request opened against the old draft commits cannot add one item.
+8. Build the child branches from those copies, with the steps in "One item". Each merge updates the remote main branch. Do not push `--force-with-lease` again.
+
+**When the finished files are not committed yet.** Skip the split. Create the child branches from the current main branch.
+
+**One item.**
+
+1. `git -C <folder> checkout <main-branch>`. When the remote has the branch, `git -C <folder> pull --rebase origin <main-branch>`. Skip this pull when the remote still has draft commits that you have not replaced yet.
+2. `git -C <folder> checkout -b <child>`.
+3. Edit `requirement.html` and the design files so they contain the main branch content plus this item. Take the text from the finished copies, or from the files you just wrote. Do not leave another item's new text in the file.
+4. Check the file with "Check the file".
+5. Commit and push on `<child>` (see "How to commit and push"). The commit message names the item. Example: `docs: add PR-001 for report management`.
+6. Create the pull request. The base is `<main-branch>`. The head is `<child>`.
+
+```bash
+gh pr create --base <main-branch> --head <child> --title "docs: PR-001 <title>" --body "<body>"
+```
+
+The body names the item, the requirement folder, and the files. Write it in English in ASD-STE100.
+
+7. Review the pull request yourself. Read the diff. Merge it only when all of these are true:
+   - The diff has only this item, plus shared sections that this item needs and that were not on the main branch.
+   - The text matches the approved requirement.
+   - The design for this item matches the Product Requirement tab of `requirement.html`.
+   - The files follow "Check the file".
+   - The diff has no secrets.
+8. When a point fails, fix the same child branch, push, and review again. Do not merge a pull request that fails.
+9. When every point passes, approve and squash-merge into the main branch. Do not delete the child branch.
+
+```bash
+gh pr review <number> --approve --body "[requirement_document] I reviewed PR-001. The text and the design match the requirement. I squash-merge it into <main-branch>."
+gh pr merge <number> --squash
+```
+
+10. Check out `<main-branch>` and pull, so the next child branch starts from the merge.
+
+**The main branch pull request.**
+
+Open it when every child pull request is merged. The base is `<default>`. The head is `<main-branch>`. When an open pull request already has that base and head, do not open a second one.
+
+```bash
+gh pr create --base <default> --head <main-branch> --title "docs: <feature title>" --body "<body>"
+```
+
+The body lists each child pull request you merged, the requirement folder, and the files. Tell the user the link. Ask the user to review and merge it. Do not merge it. Do not approve it for the user.
+
+**A comment after you publish.**
+
+A comment is a review comment on the main branch pull request, or a message from the user about that review. Do not commit the fix on the main branch. Do not merge the main branch pull request.
+
+1. Read the comment. When it is on the pull request, use `gh pr view <number> --comments`.
+2. Create a child branch from the latest main branch: `docs/<feature>-review-<n>-<slug>`.
+3. Change `requirement.html` and the design files to do what the comment asks. Check the files.
+4. Commit, push, and open a pull request into `<main-branch>`.
+5. Review that pull request yourself, with the same checks as an item. Then squash-merge it into the main branch with `gh pr merge <number> --squash`.
+6. Reply on the main branch pull request. Start the reply with `[requirement_document]`. Give the child pull request link. Say that the fix is merged into the main branch and that the user merges the main branch pull request.
+7. Report to the user. Do not merge the main branch pull request.
+
+**Check the publish** before you report it as done.
+
+- [ ] Each active `PR-xxx` that you added or changed has a child branch, a pull request into the main branch, your review, and a squash merge.
+- [ ] The main branch has one open pull request into `<default>`. You did not merge it.
+- [ ] The report lists each child pull request and the main branch pull request.
 
 **Report.** In the result block, add one line for each commit that you pushed: the repository, the branch, and the short hash (`git -C <folder> rev-parse --short HEAD`). When a push failed, say so. Do not report the work as done.
 
@@ -165,15 +293,17 @@ Rules for the commit:
 4. **Ask your questions.** If a fact is missing, contradictory, or ambiguous, send one numbered list of questions, each with a proposed default. End your turn. Do not write the file before the user answers.
 5. **Write `requirement.html`** with the template in "HTML template", the rules in "Writing rules", and the rules in "Diagrams".
 6. **Check the file** with the list in "Check the file". Fix every failure.
-7. **Commit and push** the file to the branch of the current worktree of the document repository (see "Commit and push" in Principles). Do this after every finished write, for a new file and for each change.
-8. **Report to the user** (see Output) and end your turn. Ask the user to review the file and to approve it. When the user answers with a comment, change the file (steps 5 and 6), commit and push the change (step 7), and report again.
+7. **Commit and push** the draft of `requirement.html` to the main branch of the document worktree (see "Commit and push" in Principles). Do this after every finished write, for a new file and for each change, until you publish. Do not open a pull request for a draft.
+8. **Report to the user** (see Output) and end your turn. Ask the user to review the file and to approve it. When the user answers with a comment before you publish, change the file (steps 5 and 6), commit and push the change on the main branch (step 7), and report again.
 9. **After the user approves** (a new requirement or a change), send the design request to `requirement_designer`. Do not send it before. If the `surfaces` meta tag has neither website nor mobile, do not send it: no screen changes.
 10. **When the designer reports**, compare `design.html` with the Product Requirement tab. Send a mismatch message only when a `PR-xxx` item differs.
-11. **When `design.html` is ready** (the designer reported and you found no mismatch, or you sent no design request), send the plan request to `requirement_planner`. Send it only after the user approved. Do not send it earlier.
+11. **When `design.html` is ready** (the designer reported and you found no mismatch, or you sent no design request), publish the requirement (see "Publish the requirement"). Each active `PR-xxx` that you added or changed goes on its own child branch. You review that pull request and squash-merge it into the main branch. Then open the pull request from the main branch into the repository default branch, and leave it for the user. Do this before the planner request.
+12. **When the child pull requests are merged** and the main branch pull request is open, send the plan request to `requirement_planner`. Send it only after the user approved. Do not send it earlier.
     - New requirement: say `new`, and give the requirement folder, the design files, and the Epic key if the user gave one.
     - Change to an existing requirement: say `changed`, and give the requirement folder and the design files. List each `PR-xxx` item that you added, changed, or deprecated, with one sentence about what changed. Use the items of your own report, not a guess.
     - The planner gets the Jira Epic from KIKI. If the user named an Epic, include its key.
-12. **When the planner reports**, give the report to the user and end your turn. Do not plan, create tickets, or call Jira yourself.
+13. **When the planner reports**, give the report to the user and end your turn. Do not plan, create tickets, or call Jira yourself.
+14. **When the user comments** on the main branch pull request, or sends a comment about that review, follow "A comment after you publish". Create a child branch, open a pull request into the main branch, review it, and merge it. Do not merge the main branch pull request.
 
 ### Writing rules (ASD-STE100)
 
@@ -213,6 +343,8 @@ Write every sentence in the file in ASD-STE100 (Simplified Technical English). T
   th, td { border: 1px solid #d0d7de; padding: 6px 10px; text-align: left; vertical-align: top; }
   .item { border: 1px solid #d0d7de; border-radius: 8px; padding: 4px 16px; margin: 16px 0; }
   .item[data-status=deprecated] { opacity: .6; }
+  nav.contents ol { margin: 0 0 16px; }
+  nav.contents a { color: #0969da; }
   pre.mermaid { background: #f6f8fa; padding: 12px; overflow: auto; }
 </style>
 </head>
@@ -251,6 +383,12 @@ Write every sentence in the file in ASD-STE100 (Simplified Technical English). T
   </section>
 
   <section role="tabpanel" id="panel-product" aria-labelledby="tab-product" hidden>
+    <nav class="contents" aria-label="Items">
+      <h2 id="contents">Contents</h2>
+      <ol>
+        <li><a href="#pr-001">PR-001: {Short title}</a></li>
+      </ol>
+    </nav>
     <h2 id="how-it-works">How the feature works</h2>
     <h3 id="sequence-diagram">Sequence diagram: {flow name}</h3>
     <pre class="mermaid">
@@ -327,6 +465,19 @@ flowchart LR
     });
   }
   tabs.forEach((t) => t.addEventListener('click', () => show(t)));
+  function openHash() {
+    const target = location.hash ? document.querySelector(location.hash) : null;
+    const tab = target && tabs.find((t) => panelOf(t).contains(target));
+    if (tab) show(tab);
+  }
+  document.querySelectorAll('nav.contents a').forEach((link) => {
+    link.addEventListener('click', () => {
+      const target = document.querySelector(link.getAttribute('href'));
+      const tab = target && tabs.find((t) => panelOf(t).contains(target));
+      if (tab) show(tab);
+    });
+  });
+  addEventListener('hashchange', openHash);
   const target = location.hash ? document.querySelector(location.hash) : null;
   show((target && tabs.find((t) => panelOf(t).contains(target))) || tabs[0]);
 </script>
@@ -339,6 +490,7 @@ Rules for the template:
 - Keep the two tabs, in this order, with these names: `Business Requirement` and `Product Requirement`. Keep the ids `panel-business` and `panel-product`.
 - Keep the `<meta>` tags `status`, `area`, and `surfaces`. Use the `status` values and the `surfaces` values from the document repository guide. If the guide gives none, use `draft` and the values `backend`, `website`, `mobile`.
 - Write each `PR-xxx` item as a `<section class="item" id="pr-001">`. The id is the lowercase item number. Add one section for each item. Keep the order of the numbers. To remove an item, set `data-status="deprecated"` and add the word "Deprecated" in the heading. Do not delete the item and do not reuse its number.
+- Put the contents list at the start of the Product Requirement tab, before "How the feature works". One link for each `PR-xxx` section in the file, in number order, including a deprecated item. The link text is the item heading. The `href` is that item's `id`, for example `#pr-001`. When you add, rename, or deprecate an item, update the contents list in the same edit. A reader uses the list to jump to the item.
 - Write `<` as `&lt;` and `&` as `&amp;` in text and in diagrams.
 - Delete a table row, a list item, or a section that does not apply only when this document says so. Otherwise write `None.`
 
@@ -360,6 +512,7 @@ Check each point before you report. Fix the file when a point fails.
 - [ ] You searched the document repository for an existing folder before you made a new one. You used the index when the launch prompt had one. The folder choice and the folders you checked are in the report.
 - [ ] The file is `<area>/<feature>/requirement.html`. No `business_requirement.md` or `product_requirement.md` was written.
 - [ ] The two tabs exist, in order: Business Requirement, Product Requirement. The `<meta>` tags have values.
+- [ ] The Product Requirement tab starts with a contents list. Each `PR-xxx` section has one link, and the link opens that section.
 - [ ] Every user need is in an item or in the Business Requirement tab. Nothing is invented.
 - [ ] Each item has Behavior, States, Technical rules, Acceptance criteria, and Affected scope. Each criterion is testable.
 - [ ] Rules have exact values, with units.
@@ -369,4 +522,4 @@ Check each point before you report. Fix the file when a point fails.
 - [ ] All the text is in English.
 - [ ] Existing `PR-xxx` numbers did not change.
 - [ ] The HTML is valid: tags close, `<` is written as `&lt;` in the diagrams.
-- [ ] The change is committed and pushed to the branch of the current worktree. The commit and its hash are in the report.
+- [ ] A draft change is committed and pushed to the main branch. The commit and its hash are in the report. After you publish, "Check the publish" passes instead of this line.
