@@ -127,6 +127,9 @@ impl Server {
 
     /// Answers one request.
     pub fn handle(&self, req: &Request) -> Response {
+        if let Some(response) = crate::documents::serve_file(self, req) {
+            return response;
+        }
         self.router.dispatch(self, req)
     }
 

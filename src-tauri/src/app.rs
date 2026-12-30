@@ -15,6 +15,7 @@ pub fn launch(options: Options) -> Result<()> {
     let workspace = Workspace::open(options.root.as_deref())?;
     let url = format!("http://{}/", options.addr);
     let listener = Listener::spawn(workspace.server.clone(), &options.addr)?;
+    workspace.server.note_listen_url(&options.addr);
 
     if let Err(err) = workspace.server.enable_guardrails(&options.addr) {
         println!("Guardrails: {err:#}");

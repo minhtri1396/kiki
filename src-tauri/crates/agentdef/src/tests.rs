@@ -56,4 +56,7 @@ fn guide_names() {
     assert_eq!(guide_file(" CLAUDE.md "), "CLAUDE.md");
     assert!(valid_guide("") && valid_guide("notes.MD"));
     assert!(!valid_guide("a/b.md") && !valid_guide(".md") && !valid_guide("notes.txt"));
+    assert!(valid_guide_path("AGENTS.md") && valid_guide_path("docs/RULES.md") && valid_guide_path("notes.MD"));
+    assert!(!valid_guide_path("") && !valid_guide_path("a/../b.md") && !valid_guide_path("/tmp/AGENTS.md"));
+    assert!(!valid_guide_path("notes.txt") && !valid_guide_path(".git/AGENTS.md") && !valid_guide_path("docs/"));
 }

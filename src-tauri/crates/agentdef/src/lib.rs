@@ -30,6 +30,27 @@ pub fn valid_guide(name: &str) -> bool {
     if name.contains(['/', '\\', '\r', '\n', '\0']) {
         return false;
     }
+    markdown_file(&name)
+}
+
+/// A guide file inside a repository: `AGENTS.md` or `docs/AGENTS.md`.
+/// An empty name, an absolute path, and a path that climbs out of the folder are refused.
+pub fn valid_guide_path(name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty() || name.starts_with('/') || name.contains(['\\', '\r', '\n', '\0']) {
+        return false;
+    }
+    let mut last = "";
+    for part in name.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.starts_with('.') {
+            return false;
+        }
+        last = part;
+    }
+    markdown_file(last)
+}
+
+fn markdown_file(name: &str) -> bool {
     let b = name.as_bytes();
     b.len() > ".md".len() && b[b.len() - ".md".len()..].eq_ignore_ascii_case(b".md")
 }

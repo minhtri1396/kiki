@@ -17,8 +17,10 @@ pub trait Controller {
 pub fn build_router() -> Router<Server> {
     use crate::atlassian_list::AtlassianController;
     use crate::clone::CloneController;
+    use crate::documents::DocumentController;
     use crate::groups::GroupController;
     use crate::guard::GuardController;
+    use crate::guides::GuideController;
     use crate::runs::RunController;
     use crate::server::controllers::*;
     use crate::tasks::TaskController;
@@ -37,6 +39,8 @@ pub fn build_router() -> Router<Server> {
     AtlassianController::register(&mut router);
     CloneController::register(&mut router);
     GroupController::register(&mut router);
+    GuideController::register(&mut router);
+    DocumentController::register(&mut router);
     TaskController::register(&mut router);
     RunController::register(&mut router);
     GuardController::register(&mut router);

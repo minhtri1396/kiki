@@ -40,6 +40,13 @@ impl Server {
         tools_ready(&wanted, &self.enabled_tools()?)
     }
 
+    /// Records the loopback address so the web UI can open repository HTML in a frame.
+    pub fn note_listen_url(&self, addr: &str) {
+        let url = kg::listen_url(addr);
+        let mut state = self.guard.lock().unwrap_or_else(|err| err.into_inner());
+        state.url = url;
+    }
+
     /// Publishes this app's address and installs or removes the AI tool hooks, following Settings.
     /// Guardrails stay installed when the setting is missing; turning them off removes the hooks.
     pub fn enable_guardrails(&self, addr: &str) -> Result<()> {

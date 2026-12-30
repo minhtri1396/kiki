@@ -109,9 +109,9 @@ fn check_guides(kind: &str, guides: &[String]) -> Result<()> {
         if name.is_empty() {
             continue;
         }
-        if !agentdef::valid_guide(name) {
+        if !agentdef::valid_guide_path(name) {
             return Err(anyhow!(
-                "{kind}: guide file {name:?} must be a markdown file name such as AGENTS.md"
+                "{kind}: guide file {name:?} must be a markdown file in this repository, such as AGENTS.md or docs/AGENTS.md"
             ));
         }
         if !seen.insert(name) {
@@ -226,6 +226,12 @@ mod tests {
         let mut snap = valid();
         snap.repos[0].services = vec!["api".into(), "api".into()];
         assert_eq!(message(&snap), "service \"api\" for backend is duplicated");
+        snap.repos[0].services.clear();
+        snap.repos[0].guides = vec!["AGENTS.md".into(), "docs/RULES.md".into()];
+        validate(&snap).unwrap();
+        snap.repos[0].guides = vec!["../SECRET.md".into()];
+        assert!(message(&snap).contains("markdown file"));
+        snap.repos[0].guides.clear();
         snap.repos[0].services = vec!["bad name".into()];
         assert_eq!(
             message(&snap),
