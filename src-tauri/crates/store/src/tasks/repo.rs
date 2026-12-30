@@ -7,13 +7,13 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::ids::new_task_id;
-use super::model::{ErrTaskNotFound, Task, TaskAgent, TaskDraft};
+use super::model::{ErrTaskNotFound, Task, TaskAgent, TaskAgentInputs, TaskDraft};
 use super::state::{AgentStatus, Column};
 use crate::db::text;
 use crate::runs::RunRepo;
 use crate::store::now;
 
-const TASK_SELECT: &str = "id, name, description, column_name, created_at, updated_at, done_at, branch_slug, branch_for, started, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id";
+const TASK_SELECT: &str = "id, name, description, column_name, created_at, updated_at, done_at, branch_slug, branch_for, started, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id, inputs";
 
 pub(crate) struct TaskRepo<'a> {
     db: &'a Connection,
@@ -100,8 +100,8 @@ impl<'a> TaskRepo<'a> {
         let tx = self.db.unchecked_transaction()?;
         let id = new_task_id()?;
         tx.execute(
-            "INSERT INTO tasks (id, name, description, column_name, created_at, updated_at, done_at, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tasks (id, name, description, column_name, created_at, updated_at, done_at, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id, inputs)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 id,
                 draft.name,
@@ -115,7 +115,8 @@ impl<'a> TaskRepo<'a> {
                 draft.epic_board_id,
                 draft.epic_board_name,
                 i64::from(draft.epic_owner),
-                draft.group_id
+                draft.group_id,
+                encode_inputs(&draft.inputs)?
             ],
         )?;
         replace_agents(&tx, &id, &draft.agents)?;
@@ -127,7 +128,7 @@ impl<'a> TaskRepo<'a> {
     pub(crate) fn update(&self, id: &str, draft: &TaskDraft, updated_at: &str, done_at: &str) -> Result<Task> {
         let tx = self.db.unchecked_transaction()?;
         let n = tx.execute(
-            "UPDATE tasks SET name = ?, description = ?, column_name = ?, updated_at = ?, done_at = ?, parent_id = ?, epic_key = ?, epic_board_id = ?, epic_board_name = ?, epic_owner = ?, group_id = ? WHERE id = ?",
+            "UPDATE tasks SET name = ?, description = ?, column_name = ?, updated_at = ?, done_at = ?, parent_id = ?, epic_key = ?, epic_board_id = ?, epic_board_name = ?, epic_owner = ?, group_id = ?, inputs = ? WHERE id = ?",
             params![
                 draft.name,
                 draft.description,
@@ -140,6 +141,7 @@ impl<'a> TaskRepo<'a> {
                 draft.epic_board_name,
                 i64::from(draft.epic_owner),
                 draft.group_id,
+                encode_inputs(&draft.inputs)?,
                 id
             ],
         )?;
@@ -339,5 +341,18 @@ fn scan_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         group_id: text(row, 15)?,
         agents: Vec::new(),
         runs: Vec::new(),
+        inputs: decode_inputs(&text(row, 16)?)?,
     })
+}
+
+fn encode_inputs(inputs: &[TaskAgentInputs]) -> Result<String> {
+    Ok(serde_json::to_string(inputs)?)
+}
+
+fn decode_inputs(raw: &str) -> rusqlite::Result<Vec<TaskAgentInputs>> {
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str(raw)
+        .map_err(|err| rusqlite::Error::FromSqlConversionFailure(16, rusqlite::types::Type::Text, Box::new(err)))
 }

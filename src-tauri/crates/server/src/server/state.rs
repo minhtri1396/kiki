@@ -56,6 +56,8 @@ impl Server {
             "orchestrators": &*console::ORCHESTRATORS,
             "generateTool": snap.generate_tool,
             "generateModel": snap.generate_model,
+            "inputTool": snap.input_tool,
+            "inputModel": snap.input_model,
             "orcaAgents": console::ORCA_AGENTS,
             "installedAgents": console::installed_agents(),
             "models": model_json(&self.model_catalog()),

@@ -87,6 +87,45 @@ fn save_keeps_generate_choice() {
 }
 
 #[test]
+fn save_keeps_input_choice() {
+    let app = new_test_server();
+    let body = r#"{"workspaceId":"kiki","generateTool":"cursor","generateModel":"auto","inputTool":"claude","inputModel":"sonnet","repos":[]}"#;
+    let (status, out) = call(&app, "PUT", "/api/setup", body);
+    assert_eq!(status, 200, "status = {status} body = {out}");
+    assert!(
+        out.contains(r#""inputTool":"claude""#) && out.contains(r#""inputModel":"sonnet""#),
+        "state = {out}"
+    );
+    let snap = app.store.load().unwrap();
+    assert!(
+        snap.input_tool == "claude" && snap.input_model == "sonnet",
+        "saved = {} {}",
+        snap.input_tool,
+        snap.input_model
+    );
+    assert!(
+        snap.generate_tool == "cursor" && snap.generate_model == "auto",
+        "generate = {} {}",
+        snap.generate_tool,
+        snap.generate_model
+    );
+}
+
+#[test]
+fn fill_inputs_asks_for_the_agent_inputs_tool() {
+    let app = new_test_server();
+    catalog_agents(&app);
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/tasks/inputs",
+        r#"{"name":"Invoice","description":"Write an invoice.","agents":["requirement_document"]}"#,
+    );
+    assert_eq!(status, 400, "status = {status} body = {body}");
+    assert!(body.contains("choose an AI Tool for Agent inputs"), "body = {body}");
+}
+
+#[test]
 fn save_rejects_unknown_orchestrator() {
     let app = new_test_server();
     let body = r#"{"workspaceId":"kiki","orcaAgent":"cursor","orchestrator":"other","repos":[]}"#;

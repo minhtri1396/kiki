@@ -79,6 +79,9 @@ pub struct Task {
     pub epic_owner: bool,
     pub agents: Vec<TaskAgent>,
     pub runs: Vec<TaskRun>,
+    /// Values confirmed for each agent's inputs. Empty until the description is saved with them.
+    #[serde(default)]
+    pub inputs: Vec<TaskAgentInputs>,
 }
 
 /// TaskAgent is one agent's status on a task.
@@ -88,6 +91,23 @@ pub struct TaskAgent {
     #[serde(rename = "agentId")]
     pub agent_id: String,
     pub status: AgentStatus,
+}
+
+/// The values confirmed for one agent's inputs on a task.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskAgentInputs {
+    #[serde(rename = "agentId")]
+    pub agent_id: String,
+    pub inputs: Vec<TaskInputValue>,
+}
+
+/// One input value confirmed for an agent on a task.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskInputValue {
+    pub name: String,
+    pub value: String,
 }
 
 /// An agent picked for a task, as the user typed it. `status` is checked when the task is saved
@@ -129,6 +149,7 @@ pub struct TaskInput {
     pub epic_board_name: String,
     pub epic_owner: bool,
     pub agents: Vec<AgentInput>,
+    pub inputs: Vec<TaskAgentInputs>,
 }
 
 /// A task that passed validation and is ready to store. Its group link is resolved from `group_id`.
@@ -145,4 +166,5 @@ pub(crate) struct TaskDraft {
     pub epic_owner: bool,
     /// Agent ids in the order the user picked them, without duplicates.
     pub agents: Vec<String>,
+    pub inputs: Vec<TaskAgentInputs>,
 }

@@ -22,6 +22,8 @@ pub(super) struct StreamState {
     pub(super) final_text: String,
     pub(super) failed: bool,
     pub(super) fail_message: String,
+    /// The next assistant text starts a new turn, after a tool call.
+    fresh_assistant_turn: bool,
 }
 
 struct LogPiece {
@@ -94,11 +96,15 @@ impl StreamState {
                 self.delta_pieces(&delta.kind, &delta.text, &delta.thinking)
             }
             "assistant" => self.assistant_pieces(&event.content),
+            "tool_call" | "tool_use" => {
+                self.fresh_assistant_turn = true;
+                Vec::new()
+            }
             "item.completed" => {
                 if event.item_kind == "thinking" || event.item_kind == "reasoning" {
                     grow(&mut self.thinking, &event.item_text, "think")
                 } else {
-                    grow(&mut self.assistant, &event.item_text, "text")
+                    self.take_assistant(&event.item_text)
                 }
             }
             "result" => {
@@ -145,8 +151,24 @@ impl StreamState {
             }
         }
         let mut pieces = grow(&mut self.thinking, &thought, "think");
-        pieces.extend(grow(&mut self.assistant, &answer, "text"));
+        pieces.extend(self.take_assistant(&answer));
         pieces
+    }
+
+    /// Keeps the current assistant turn. A tool call, or a new message that
+    /// does not continue the text so far, starts the turn over so a preamble
+    /// is not glued onto the rewrite.
+    fn take_assistant(&mut self, next: &str) -> Vec<LogPiece> {
+        if next.is_empty() {
+            return Vec::new();
+        }
+        if self.fresh_assistant_turn {
+            self.assistant.clear();
+            self.fresh_assistant_turn = false;
+        } else if starts_new_turn(&self.assistant, next) {
+            self.assistant.clear();
+        }
+        grow(&mut self.assistant, next, "text")
     }
 
     fn delta_pieces(&mut self, kind: &str, text: &str, thinking: &str) -> Vec<LogPiece> {
@@ -157,7 +179,7 @@ impl StreamState {
             pieces.extend(grow(&mut self.thinking, text, "think"));
         }
         if !text.is_empty() && thinking.is_empty() && kind != "thinking_delta" && kind != "reasoning_delta" {
-            pieces.extend(grow(&mut self.assistant, text, "text"));
+            pieces.extend(self.take_assistant(text));
         }
         pieces
     }
@@ -177,9 +199,21 @@ impl StreamState {
     }
 }
 
+/// True when `next` is a new assistant message, not a continuation of `have`.
+/// Streamed pieces of one message usually continue the text or start with a space.
+fn starts_new_turn(have: &str, next: &str) -> bool {
+    if have.is_empty() || next.is_empty() || next == have {
+        return false;
+    }
+    if next.starts_with(have) || have.starts_with(next) {
+        return false;
+    }
+    !next.starts_with(char::is_whitespace)
+}
+
 /// The review object. A CLI result is sometimes a status line, while the JSON was streamed as the answer.
 pub(super) fn json_answer(state: &StreamState) -> String {
-    for text in [&state.final_text, &state.assistant, &state.plain] {
+    for text in [&state.assistant, &state.final_text, &state.plain] {
         if text.contains("\"agents\"") {
             return (*text).clone();
         }
@@ -309,8 +343,62 @@ pub(super) fn read_output(run: CommandRun, sink: &mut dyn GenerateSink) -> Outco
     }
 }
 
+const RESULT_START: &str = "===== RESULT =====";
+const RESULT_END: &str = "===== END RESULT =====";
+
+/// The text to write into a field. A result block is a status summary, so it is left out.
+/// When the CLI result is only that block, the streamed answer is used instead.
+/// When the CLI result glues an earlier turn onto the rewrite, the last assistant turn is used.
+pub(super) fn answer_text(state: &StreamState, json_answer_wanted: bool) -> String {
+    if json_answer_wanted {
+        let json = clean_generated(&json_answer(state));
+        if !json.is_empty() {
+            return json;
+        }
+    }
+    let assistant = clean_generated(&state.assistant);
+    let finished = clean_generated(&state.final_text);
+    if !assistant.is_empty()
+        && (finished.is_empty()
+            || finished == assistant
+            || finished.ends_with(&assistant)
+            || assistant.ends_with(&finished)
+            || assistant.starts_with(&finished))
+    {
+        return assistant;
+    }
+    if !finished.is_empty() {
+        return finished;
+    }
+    if !assistant.is_empty() {
+        return assistant;
+    }
+    clean_generated(&state.plain)
+}
+
+/// Drops every finished result block. An opening marker with no end drops the rest of the text.
+fn strip_result_blocks(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(RESULT_START) {
+        let prefix = rest[..start].trim_end();
+        let after = &rest[start + RESULT_START.len()..];
+        let Some(end) = after.find(RESULT_END) else {
+            out.push_str(prefix);
+            return out;
+        };
+        rest = after[end + RESULT_END.len()..].trim_start();
+        out.push_str(prefix);
+        if !prefix.is_empty() && !rest.is_empty() {
+            out.push_str("\n\n");
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Strips one surrounding Markdown code fence from the model's answer.
-pub(super) fn clean_generated(text: &str) -> String {
+fn strip_fence(text: &str) -> String {
     let text = text.trim();
     let Some(rest) = text.strip_prefix("```") else {
         return text.to_string();
@@ -327,6 +415,13 @@ pub(super) fn clean_generated(text: &str) -> String {
         return text.to_string();
     }
     body.to_string()
+}
+
+/// The rewritten text, without a surrounding code fence or a result block.
+pub(super) fn clean_generated(text: &str) -> String {
+    let text = strip_result_blocks(text.trim());
+    let text = strip_fence(text.trim());
+    strip_result_blocks(text.trim()).trim().to_string()
 }
 
 #[cfg(test)]
@@ -402,6 +497,54 @@ mod tests {
         assert_eq!(clean_generated("  ```text\nHello\n```  "), "Hello");
         assert_eq!(clean_generated("```\n```"), "```\n```");
         assert_eq!(clean_generated("no fence"), "no fence");
+    }
+
+    #[test]
+    fn a_preamble_before_a_tool_call_is_left_out_of_the_answer() {
+        let mut state = StreamState::default();
+        state.consume(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"I'll"}]}}"#);
+        state.consume(r#"{"type":"assistant","message":{"content":[{"type":"text","text":" read the skill."}]}}"#);
+        state.consume(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"I'll read the skill."}]}}"#);
+        state.consume(r#"{"type":"tool_call","subtype":"started"}"#);
+        state.consume(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Manage"}]}}"#);
+        state.consume(r#"{"type":"assistant","message":{"content":[{"type":"text","text":" the product list"}]}}"#);
+        state.consume(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Manage the product list\n\n===== RESULT =====\n- Rewrote the name\n===== END RESULT ====="}]}}"#,
+        );
+        state.consume(
+            r#"{"type":"result","subtype":"success","result":"I'll read the skill.Manage the product list\n\n===== RESULT =====\n- Rewrote the name\n===== END RESULT ====="}"#,
+        );
+        assert_eq!(
+            state.assistant,
+            "Manage the product list\n\n===== RESULT =====\n- Rewrote the name\n===== END RESULT ====="
+        );
+        assert_eq!(answer_text(&state, false), "Manage the product list");
+    }
+
+    #[test]
+    fn a_later_assistant_message_replaces_an_earlier_one() {
+        let mut state = StreamState::default();
+        state.consume(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"I'll read the skill."}]}}"#);
+        state.consume(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Manage the product list"}]}}"#,
+        );
+        state
+            .consume(r#"{"type":"result","subtype":"success","result":"I'll read the skill.Manage the product list"}"#);
+        assert_eq!(answer_text(&state, false), "Manage the product list");
+    }
+
+    #[test]
+    fn a_result_block_is_left_out_of_the_answer() {
+        let wrapped = "Keep this.\n\n===== RESULT =====\n- Rewrote the field\n===== END RESULT =====";
+        assert_eq!(clean_generated(wrapped), "Keep this.");
+        let fenced = "```markdown\nKeep this.\n\n===== RESULT =====\n- note\n===== END RESULT =====\n```";
+        assert_eq!(clean_generated(fenced), "Keep this.");
+        let only = "===== RESULT =====\n- only the summary\n===== END RESULT =====";
+        assert_eq!(clean_generated(only), "");
+        let open = "Keep this.\n===== RESULT =====\n- unfinished";
+        assert_eq!(clean_generated(open), "Keep this.");
+        let around = "Before.\n\n===== RESULT =====\n- summary\n===== END RESULT =====\n\nAfter.";
+        assert_eq!(clean_generated(around), "Before.\n\nAfter.");
     }
 
     #[test]

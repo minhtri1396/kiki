@@ -172,4 +172,28 @@ impl Server {
             .unwrap_or_else(|_| snap.generate_model.trim().to_string());
         Ok((tool, model))
     }
+
+    /// The AI tool and model chosen for filling agent inputs on a task.
+    /// An empty Agent inputs choice uses Generate text, so an older setup still fills.
+    pub(crate) fn input_choice(&self) -> Result<(AiTool, String)> {
+        let snap = self.load()?;
+        if snap.input_tool.trim().is_empty() {
+            return self.generate_choice().map_err(|err| {
+                if err
+                    .chain()
+                    .any(|cause| cause.downcast_ref::<console::InputError>().is_some())
+                {
+                    anyhow::Error::new(console::InputError {
+                        message: "choose an AI Tool for Agent inputs".into(),
+                    })
+                } else {
+                    err
+                }
+            });
+        }
+        let tool = console::parse_tool(&snap.input_tool)?;
+        let model = console::resolve_model(&self.model_catalog(), tool, &snap.input_model)
+            .unwrap_or_else(|_| snap.input_model.trim().to_string());
+        Ok((tool, model))
+    }
 }

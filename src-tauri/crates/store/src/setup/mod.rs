@@ -87,6 +87,8 @@ impl Store {
         doc.agent_path = snap.agent_path.clone();
         doc.generate_tool = snap.generate_tool.trim().to_string();
         doc.generate_model = snap.generate_model.trim().to_string();
+        doc.input_tool = snap.input_tool.trim().to_string();
+        doc.input_model = snap.input_model.trim().to_string();
         doc.repos = repos_from(snap);
         write_doc(&self.path, &doc)?;
         write_repo_files(&self.path, &repos_for_files(snap))

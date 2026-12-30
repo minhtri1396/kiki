@@ -23,6 +23,24 @@ struct FormAgent {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
+struct FormInput {
+    #[serde(deserialize_with = "null_default")]
+    name: String,
+    #[serde(deserialize_with = "null_default")]
+    value: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct FormInputs {
+    #[serde(rename = "agentId", deserialize_with = "null_default")]
+    agent_id: String,
+    #[serde(deserialize_with = "null_default")]
+    inputs: Vec<FormInput>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
 struct Form {
     #[serde(deserialize_with = "null_default")]
     name: String,
@@ -34,6 +52,8 @@ struct Form {
     group_id: String,
     #[serde(deserialize_with = "null_default")]
     agents: Vec<FormAgent>,
+    #[serde(deserialize_with = "null_default")]
+    inputs: Vec<FormInputs>,
 }
 
 impl Form {
@@ -47,6 +67,21 @@ impl Form {
                 .agents
                 .into_iter()
                 .map(|a| store::AgentInput::new(a.agent_id, a.status))
+                .collect(),
+            inputs: self
+                .inputs
+                .into_iter()
+                .map(|group| store::TaskAgentInputs {
+                    agent_id: group.agent_id,
+                    inputs: group
+                        .inputs
+                        .into_iter()
+                        .map(|item| store::TaskInputValue {
+                            name: item.name,
+                            value: item.value,
+                        })
+                        .collect(),
+                })
                 .collect(),
             ..Default::default()
         }

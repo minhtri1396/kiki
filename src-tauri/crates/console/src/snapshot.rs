@@ -74,6 +74,10 @@ pub struct Snapshot {
     pub generate_tool: String,
     #[serde(rename = "GenerateModel")]
     pub generate_model: String,
+    #[serde(rename = "InputTool")]
+    pub input_tool: String,
+    #[serde(rename = "InputModel")]
+    pub input_model: String,
     #[serde(rename = "Repos")]
     pub repos: Vec<Repo>,
 }

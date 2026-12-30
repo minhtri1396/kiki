@@ -57,6 +57,9 @@ fn rewrite_rule(kind: &str) -> &'static str {
         "teamwork_when" => "Rewrite the text below in English. It is the condition the first agent checks while it works, so state it as something that agent can observe. Base the rewrite on the user's text, and use the agent prompt and the two descriptions so the condition fits that work. Keep the same meaning. Do not add a condition the user did not write. Return only the rewritten condition.",
         "teamwork" => "Rewrite the text below in English. It is the message the first agent sends when the condition is met. Another AI model will read it and must do exactly what it describes. Base the rewrite on the user's text, and use the agent prompt, the send-when condition, and the two descriptions so the message fits that work. Keep the same meaning, names, ids, and paths. Do not add work the user did not describe. Return only the rewritten message.",
         "teamwork_reply" => "Rewrite the text below in English. It is what the other agent reports back after it finishes the work it was sent. Base the rewrite on the user's text, and use the agent prompt, the send-when condition, the message that was sent, and the two descriptions so the report fits that work. Keep the same meaning, names, ids, and paths. Do not add a report the user did not describe. Return only the rewritten report.",
+        "guide" => "Rewrite the markdown below in English. It is a guide file agents read and follow. Base the rewrite on the user's text. Keep the markdown structure and the same meaning, names, ids, and paths. Do not add rules or steps the user did not write. Return only the rewritten markdown.",
+        "task-input" => "Rewrite the markdown below in English. It is one input value the agent will receive. Base the rewrite on the user's text. Keep the markdown structure and the same meaning, names, ids, and paths. Do not add work the user did not write. Return only the rewritten markdown.",
+        "task-name" => "Rewrite the text below in English as a short task title. Keep the same meaning. Use a few words. Do not describe what you are doing. Return only the title.",
         _ => "Rewrite the text below in English. Another AI model will read it and must do exactly what it describes, so make the text concise, complete, and clear. Keep the same meaning, names, ids, and paths. Return only the rewritten text.",
     }
 }
@@ -120,7 +123,17 @@ fn describe(kind: &str, subject: &str) -> Result<String> {
             format!("This says what the agent does with the {s} tool.")
         })?,
         "task" => "This is a task description. Keep the rewrite within 4000 characters.".to_string(),
-        "task-name" => "This is a task name. Keep the rewrite on one line and within 200 characters.".to_string(),
+        "task-input" if subject.is_empty() => "This is one input value for an agent on a task.".to_string(),
+        "task-input" => format!("This is the {subject} input for an agent on a task."),
+        "task-name" => {
+            "This is a task name. Rewrite it as a short title on one line, within 200 characters.".to_string()
+        }
+        "guide" if subject.is_empty() => {
+            "This is a markdown guide file for a repository. Agents read it and follow it.".to_string()
+        }
+        "guide" => format!(
+            "This is the markdown guide file {subject}. Agents read it and follow it when they work in that repository."
+        ),
         _ => {
             return Err(input_error(
                 "Choose a prompt, repository note, Agents Coordination note, MCP note, or tool note.",

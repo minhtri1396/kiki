@@ -327,3 +327,54 @@ fn abandon_task_setup_returns_the_card_to_todo() {
     assert!(is_task_not_found(&missing), "missing = {missing:?}");
 }
 
+#[test]
+fn task_inputs_round_trip_and_drop_an_agent_that_is_not_on_the_task() {
+    let (_dir, db) = open_task_store();
+    let created = db
+        .create_task(TaskInput {
+            name: "Ship".into(),
+            description: "Add invoices.".into(),
+            agents: vec![agent("backend_runner", "")],
+            inputs: vec![TaskAgentInputs {
+                agent_id: "backend_runner".into(),
+                inputs: vec![
+                    TaskInputValue {
+                        name: " Parent ticket ".into(),
+                        value: " BREAD-1 ".into(),
+                    },
+                    TaskInputValue {
+                        name: "Review result".into(),
+                        value: "  ".into(),
+                    },
+                ],
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.inputs.len(), 1);
+    assert_eq!(created.inputs[0].agent_id, "backend_runner");
+    assert_eq!(created.inputs[0].inputs.len(), 1);
+    assert_eq!(created.inputs[0].inputs[0].name, "Parent ticket");
+    assert_eq!(created.inputs[0].inputs[0].value, "BREAD-1");
+    let loaded = db.task(&created.id).unwrap();
+    assert_eq!(loaded.inputs, created.inputs);
+    let updated = db
+        .update_task(
+            &created.id,
+            TaskInput {
+                name: "Ship".into(),
+                description: "Add invoices.".into(),
+                agents: vec![agent("backend_runner", "")],
+                inputs: vec![TaskAgentInputs {
+                    agent_id: "other".into(),
+                    inputs: vec![TaskInputValue {
+                        name: "Parent ticket".into(),
+                        value: "BREAD-2".into(),
+                    }],
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(updated.inputs.is_empty(), "updated = {updated:?}");
+}

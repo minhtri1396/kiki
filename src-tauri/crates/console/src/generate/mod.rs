@@ -33,7 +33,7 @@ pub use rewrite::{rewrite_prompt, RewriteContext};
 pub use strategy::{format_generate_command, generate_args, preview_command};
 
 use strategy::add_workspace;
-use stream::{clean_generated, json_answer, read_output, Outcome};
+use stream::{answer_text, read_output, Outcome};
 
 /// How long a rewrite may run when the caller sets no deadline.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2 * 60);
@@ -190,7 +190,36 @@ pub fn generate_instruction_with(
     run_plan(
         host,
         ctx,
-        Plan::from_instruction(host, tool, model, instruction)?,
+        Plan::from_instruction(host, tool, model, instruction, true)?,
+        &mut EmitSink(emit),
+    )
+}
+
+/// Runs a prompt that is already written and keeps the markdown answer.
+/// Used when the reply is headings and values, not a review object.
+pub fn generate_blocks(
+    ctx: &Ctx,
+    tool: AiTool,
+    model: &str,
+    instruction: &str,
+    emit: &mut dyn FnMut(GenerateEvent) -> Result<()>,
+) -> Result<()> {
+    generate_blocks_with(&SystemHost, ctx, tool, model, instruction, emit)
+}
+
+/// `generate_blocks` on a given host.
+pub fn generate_blocks_with(
+    host: &dyn CliHost,
+    ctx: &Ctx,
+    tool: AiTool,
+    model: &str,
+    instruction: &str,
+    emit: &mut dyn FnMut(GenerateEvent) -> Result<()>,
+) -> Result<()> {
+    run_plan(
+        host,
+        ctx,
+        Plan::from_instruction(host, tool, model, instruction, false)?,
         &mut EmitSink(emit),
     )
 }
@@ -238,7 +267,14 @@ impl Plan {
     }
 
     /// A prompt the caller already wrote. The diff is against an empty original.
-    fn from_instruction(host: &dyn CliHost, tool: AiTool, model: &str, instruction: &str) -> Result<Plan> {
+    /// `json_answer` keeps a review object when the CLI result is only a status line.
+    fn from_instruction(
+        host: &dyn CliHost,
+        tool: AiTool,
+        model: &str,
+        instruction: &str,
+        json_answer: bool,
+    ) -> Result<Plan> {
         let instruction = instruction.trim();
         if instruction.is_empty() {
             return Err(input_error("No agents to review."));
@@ -253,7 +289,7 @@ impl Plan {
             prompt: instruction.to_string(),
             bin,
             args,
-            json_answer: true,
+            json_answer,
         })
     }
 
@@ -309,12 +345,7 @@ impl Plan {
                 return Err(anyhow!("{}: {}", self.bin, message));
             }
         }
-        let chosen = if self.json_answer {
-            json_answer(&state)
-        } else {
-            state.best_text().to_string()
-        };
-        let final_text = clean_generated(&chosen);
+        let final_text = answer_text(&state, self.json_answer);
         if final_text.is_empty() {
             return Err(anyhow!("{} returned no text", self.bin));
         }

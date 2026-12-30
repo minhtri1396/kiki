@@ -24,7 +24,8 @@ pub(crate) fn init(db: &Connection) -> Result<()> {
 					epic_board_id TEXT NOT NULL DEFAULT '',
 					epic_board_name TEXT NOT NULL DEFAULT '',
 					epic_owner INTEGER NOT NULL DEFAULT 0,
-					group_id TEXT NOT NULL DEFAULT ''
+					group_id TEXT NOT NULL DEFAULT '',
+					inputs TEXT NOT NULL DEFAULT '[]'
 				)",
     )?;
     db.execute_batch(
@@ -61,6 +62,7 @@ fn ensure_task_columns(db: &Connection) -> Result<()> {
             ("epic_board_name", "epic_board_name TEXT NOT NULL DEFAULT ''"),
             ("epic_owner", "epic_owner INTEGER NOT NULL DEFAULT 0"),
             ("group_id", "group_id TEXT NOT NULL DEFAULT ''"),
+            ("inputs", "inputs TEXT NOT NULL DEFAULT '[]'"),
         ],
     )
 }
@@ -95,10 +97,11 @@ pub(crate) fn migrate_ids(db: &Connection) -> Result<()> {
 			epic_board_id TEXT NOT NULL DEFAULT '',
 			epic_board_name TEXT NOT NULL DEFAULT '',
 			epic_owner INTEGER NOT NULL DEFAULT 0,
-			group_id TEXT NOT NULL DEFAULT ''
+			group_id TEXT NOT NULL DEFAULT '',
+			inputs TEXT NOT NULL DEFAULT '[]'
 		)",
-        "INSERT INTO tasks_text (id, name, description, column_name, created_at, updated_at, done_at, branch_slug, branch_for, started, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id)
-			SELECT CAST(id AS TEXT), name, description, column_name, created_at, updated_at, done_at, branch_slug, branch_for, started, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id FROM tasks",
+        "INSERT INTO tasks_text (id, name, description, column_name, created_at, updated_at, done_at, branch_slug, branch_for, started, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id, inputs)
+			SELECT CAST(id AS TEXT), name, description, column_name, created_at, updated_at, done_at, branch_slug, branch_for, started, parent_id, epic_key, epic_board_id, epic_board_name, epic_owner, group_id, inputs FROM tasks",
         "DROP TABLE tasks",
         "ALTER TABLE tasks_text RENAME TO tasks",
         "CREATE TABLE task_agents_text (

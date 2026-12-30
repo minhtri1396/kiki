@@ -50,6 +50,8 @@ pub(crate) struct FileDoc {
     pub agent_path: String,
     pub generate_tool: String,
     pub generate_model: String,
+    pub input_tool: String,
+    pub input_model: String,
     /// The built-in template the user applied. Empty until one is applied.
     pub template: String,
     pub repos: Vec<RepoDoc>,
@@ -76,6 +78,8 @@ fn parse_doc_inner(raw: &str) -> Result<FileDoc> {
         agent_path: get_str(&map, "agent_path"),
         generate_tool: get_str(&map, "generate_tool"),
         generate_model: get_str(&map, "generate_model"),
+        input_tool: get_str(&map, "input_tool"),
+        input_model: get_str(&map, "input_model"),
         template: get_str(&map, "template").trim().to_string(),
         ..Default::default()
     };
@@ -140,6 +144,8 @@ fn doc_text(doc: &FileDoc) -> String {
         ("agent_path", &doc.agent_path),
         ("generate_tool", &doc.generate_tool),
         ("generate_model", &doc.generate_model),
+        ("input_tool", &doc.input_tool),
+        ("input_model", &doc.input_model),
         ("template", &doc.template),
     ] {
         map = map.set_unless_empty(key, value);
@@ -247,6 +253,8 @@ impl FileDoc {
             agent_path: self.agent_path.clone(),
             generate_tool: self.generate_tool.trim().to_string(),
             generate_model: self.generate_model.trim().to_string(),
+            input_tool: self.input_tool.trim().to_string(),
+            input_model: self.input_model.trim().to_string(),
             repos: self
                 .repos
                 .iter()

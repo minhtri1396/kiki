@@ -45,6 +45,10 @@ pub(crate) struct SetupForm {
     generate_tool: String,
     #[serde(rename = "generateModel")]
     generate_model: String,
+    #[serde(rename = "inputTool")]
+    input_tool: String,
+    #[serde(rename = "inputModel")]
+    input_model: String,
     #[serde(deserialize_with = "null_default")]
     repos: Vec<RepoForm>,
     pub(super) atlassian: Option<AtlassianBody>,
@@ -95,6 +99,8 @@ impl SetupForm {
             orchestrator: self.orchestrator.trim().to_string(),
             generate_tool: self.generate_tool.trim().to_string(),
             generate_model: self.generate_model.trim().to_string(),
+            input_tool: self.input_tool.trim().to_string(),
+            input_model: self.input_model.trim().to_string(),
             ..Default::default()
         };
         for kind in toolchain::KINDS {

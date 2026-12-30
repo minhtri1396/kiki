@@ -25,7 +25,7 @@ pub fn validate(snap: &Snapshot) -> Result<()> {
     validate_repos(&snap.repos)
 }
 
-/// The workspace id, the orchestrator, and the Generate tool and model.
+/// The workspace id, the orchestrator, the Generate tool and model, and the Agent inputs tool and model.
 fn validate_options(snap: &Snapshot) -> Result<()> {
     if !WORKSPACE_ID.is_match(&snap.workspace_id) {
         return Err(anyhow!(
@@ -40,6 +40,12 @@ fn validate_options(snap: &Snapshot) -> Result<()> {
     }
     if !snap.generate_model.is_empty() && !MODEL_ID.is_match(&snap.generate_model) {
         return Err(anyhow!("Generate model is not supported"));
+    }
+    if !snap.input_tool.is_empty() && AiTool::parse(&snap.input_tool).is_none() {
+        return Err(anyhow!("Agent inputs AI Tool is not supported"));
+    }
+    if !snap.input_model.is_empty() && !MODEL_ID.is_match(&snap.input_model) {
+        return Err(anyhow!("Agent inputs model is not supported"));
     }
     Ok(())
 }
@@ -187,6 +193,13 @@ mod tests {
         validate(&snap).unwrap();
         snap.generate_model = "bad model".into();
         assert_eq!(message(&snap), "Generate model is not supported");
+        let mut snap = valid();
+        snap.input_tool = "vim".into();
+        assert_eq!(message(&snap), "Agent inputs AI Tool is not supported");
+        snap.input_tool = "claude".into();
+        validate(&snap).unwrap();
+        snap.input_model = "bad model".into();
+        assert_eq!(message(&snap), "Agent inputs model is not supported");
     }
 
     #[test]

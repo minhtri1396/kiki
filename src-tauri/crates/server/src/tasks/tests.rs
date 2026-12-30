@@ -10,6 +10,24 @@ use super::branch::{branch_slug, jira_ticket};
 use super::test_support::{call, create_task, new_task_test_server, state, task_test_server, write_script, TaskBody};
 
 #[test]
+fn task_inputs_are_saved_and_an_agent_off_the_task_is_dropped() {
+    let (app, _tmp) = new_task_test_server();
+    let (status, text) = call(
+        &app,
+        "POST",
+        "/api/tasks",
+        Some(
+            r#"{"name":"Ship","description":"Add invoices.","agents":[{"agentId":"backend_runner"}],"inputs":[{"agentId":"backend_runner","inputs":[{"name":"Parent ticket","value":"BREAD-12"}]},{"agentId":"other","inputs":[{"name":"Nope","value":"x"}]}]}"#,
+        ),
+    );
+    assert_eq!(status, 201, "create status = {status} body = {text}");
+    let task = serde_json::from_str::<TaskBody>(&text).unwrap().task;
+    assert_eq!(task.inputs.len(), 1, "inputs = {:?}", task.inputs);
+    assert_eq!(task.inputs[0].agent_id, "backend_runner");
+    assert_eq!(task.inputs[0].inputs[0].value, "BREAD-12");
+}
+
+#[test]
 fn task_api() {
     let (app, _tmp) = new_task_test_server();
     let snapshot = state(&app);
@@ -282,61 +300,6 @@ printf '%s\n' '{{"ok":true}}'
 }
 
 #[test]
-fn task_belongs_to_group() {
-    let (app, _tmp) = new_task_test_server();
-    let snapshot = state(&app);
-    assert_eq!(
-        snapshot["groups"].as_array().map(Vec::len),
-        Some(0),
-        "groups = {:?}",
-        snapshot["groups"]
-    );
-    let group = app
-        .store
-        .create_group(store::GroupInput {
-            name: "Billing".into(),
-            epic_key: "KIKI-8".into(),
-            epic_board_id: "12".into(),
-            epic_board_name: "KIKI".into(),
-            ..Default::default()
-        })
-        .unwrap();
-    let created = create_task(
-        &app,
-        &json!({"name": "Invoice page", "description": "Add it.", "groupId": group.id}).to_string(),
-    );
-    assert!(
-        created.group_id == group.id && created.epic_key == "KIKI-8" && !created.epic_owner,
-        "created = {created:?}"
-    );
-    let (status, text) = call(
-        &app,
-        "POST",
-        "/api/groups",
-        Some(r#"{"name":"Accounts","description":"No Jira."}"#),
-    );
-    assert_eq!(status, 201, "group status = {status} body = {text}");
-    #[derive(Deserialize)]
-    struct Made {
-        group: store::Group,
-    }
-    let made = serde_json::from_str::<Made>(&text).unwrap();
-    assert!(
-        made.group.name == "Accounts" && made.group.epic_key.is_empty() && made.group.description == "No Jira.",
-        "group = {:?}",
-        made.group
-    );
-}
-
-#[test]
-fn branch_slug_and_ticket() {
-    assert_eq!(branch_slug("  `Add shopping cart.`\nignored"), "add_shopping_cart");
-    assert_eq!(branch_slug("Thêm đồ"), "th_m_d");
-    assert_eq!(jira_ticket("see ge-12 now"), "GE-12");
-    assert_eq!(jira_ticket("no ticket"), "");
-}
-
-#[test]
 fn stop_setup_cancels_the_running_step_and_returns_the_task_to_todo() {
     use std::sync::mpsc;
     use std::thread;
@@ -415,3 +378,57 @@ printf '%s\n' '{{"ok":true}}'
     assert!(app.store.task_worktrees(&id).unwrap().is_empty());
 }
 
+#[test]
+fn task_belongs_to_group() {
+    let (app, _tmp) = new_task_test_server();
+    let snapshot = state(&app);
+    assert_eq!(
+        snapshot["groups"].as_array().map(Vec::len),
+        Some(0),
+        "groups = {:?}",
+        snapshot["groups"]
+    );
+    let group = app
+        .store
+        .create_group(store::GroupInput {
+            name: "Billing".into(),
+            epic_key: "KIKI-8".into(),
+            epic_board_id: "12".into(),
+            epic_board_name: "KIKI".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let created = create_task(
+        &app,
+        &json!({"name": "Invoice page", "description": "Add it.", "groupId": group.id}).to_string(),
+    );
+    assert!(
+        created.group_id == group.id && created.epic_key == "KIKI-8" && !created.epic_owner,
+        "created = {created:?}"
+    );
+    let (status, text) = call(
+        &app,
+        "POST",
+        "/api/groups",
+        Some(r#"{"name":"Accounts","description":"No Jira."}"#),
+    );
+    assert_eq!(status, 201, "group status = {status} body = {text}");
+    #[derive(Deserialize)]
+    struct Made {
+        group: store::Group,
+    }
+    let made = serde_json::from_str::<Made>(&text).unwrap();
+    assert!(
+        made.group.name == "Accounts" && made.group.epic_key.is_empty() && made.group.description == "No Jira.",
+        "group = {:?}",
+        made.group
+    );
+}
+
+#[test]
+fn branch_slug_and_ticket() {
+    assert_eq!(branch_slug("  `Add shopping cart.`\nignored"), "add_shopping_cart");
+    assert_eq!(branch_slug("Thêm đồ"), "th_m_d");
+    assert_eq!(jira_ticket("see ge-12 now"), "GE-12");
+    assert_eq!(jira_ticket("no ticket"), "");
+}

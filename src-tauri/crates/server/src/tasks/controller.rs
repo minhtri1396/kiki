@@ -2,13 +2,15 @@
 
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::json;
 
 use super::branch::TaskBranch;
-use super::error::{task_error, task_id};
+use super::error::{null_default, task_error, task_id};
+use super::inputs::fill_error;
 use crate::api_error::ApiResult;
 use crate::controller::Controller;
-use crate::http::{write_json, Request, Response, Router};
+use crate::http::{read_json, write_json, Request, Response, Router};
 use crate::Server;
 
 /// How long the Orca cleanup of a deleted task may take.
@@ -19,6 +21,7 @@ pub(crate) struct TaskController;
 impl Controller for TaskController {
     fn register(router: &mut Router<Server>) {
         router.api("POST /api/tasks", TaskController::create);
+        router.api("POST /api/tasks/inputs", TaskController::fill_inputs);
         router.api("PUT /api/tasks/{id}", TaskController::update);
         router.api("DELETE /api/tasks/{id}", TaskController::delete);
         router.api("POST /api/tasks/{id}/branch", TaskController::branch);
@@ -31,6 +34,25 @@ impl TaskController {
         let input = server.read_task(req, "")?;
         let task = server.store.create_task(input).map_err(|err| task_error(&err))?;
         Ok(write_json(201, &json!({ "task": task })))
+    }
+
+    fn fill_inputs(server: &Server, req: &Request) -> ApiResult<Response> {
+        #[derive(Deserialize, Default)]
+        #[serde(default)]
+        struct Body {
+            #[serde(deserialize_with = "null_default")]
+            name: String,
+            #[serde(deserialize_with = "null_default")]
+            description: String,
+            #[serde(deserialize_with = "null_default")]
+            agents: Vec<String>,
+        }
+        let body: Body = read_json(req)?;
+        let ctx = req.ctx.with_timeout(Duration::from_secs(120));
+        let agents = server
+            .fill_task_inputs(&ctx, &body.name, &body.description, &body.agents)
+            .map_err(|err| fill_error(&err))?;
+        Ok(write_json(200, &json!({ "agents": agents })))
     }
 
     fn update(server: &Server, req: &Request) -> ApiResult<Response> {

@@ -106,9 +106,26 @@ fn rewrite_prompt_kinds() {
         task.contains("task description") && task.contains("4000 characters") && task.ends_with("Thêm giỏ hàng."),
         "task = {task:?}"
     );
+    let task_input = written("task-input", "Document Writer / Requirement folder", "**docs/cart.md**").unwrap();
+    assert!(
+        task_input.contains("Document Writer / Requirement folder input")
+            && task_input.contains("Keep the markdown structure")
+            && task_input.contains("Return only the rewritten markdown.")
+            && task_input.ends_with("**docs/cart.md**"),
+        "task-input = {task_input:?}"
+    );
+    let bare = written("task-input", "", "docs/cart.md").unwrap();
+    assert!(
+        bare.starts_with("This is one input value for an agent on a task."),
+        "task-input = {bare:?}"
+    );
     let name = written("task-name", "", "Thêm giỏ hàng").unwrap();
     assert!(
-        name.contains("task name") && name.contains("200 characters") && name.ends_with("Thêm giỏ hàng"),
+        name.contains("task name")
+            && name.contains("short title")
+            && name.contains("200 characters")
+            && name.contains("Return only the title.")
+            && name.ends_with("Thêm giỏ hàng"),
         "name = {name:?}"
     );
     let branch = written("branch", "", "GE-12 thêm giỏ hàng").unwrap();
@@ -201,6 +218,25 @@ fn rewrite_prompt_uses_the_subject_on_one_line() {
     assert!(
         prompt.starts_with("This is an agent prompt.\n\n"),
         "prompt = {prompt:?}"
+    );
+}
+
+#[test]
+fn rewrite_prompt_describes_a_guide_file() {
+    let prompt = written("guide", "docs/RULES.md", "# Rules\nKeep the API.").unwrap();
+    assert!(
+        prompt.starts_with("This is the markdown guide file docs/RULES.md."),
+        "prompt = {prompt:?}"
+    );
+    assert!(
+        prompt.contains("Return only the rewritten markdown."),
+        "prompt = {prompt:?}"
+    );
+    assert!(prompt.contains("# Rules\nKeep the API."), "prompt = {prompt:?}");
+    let bare = written("guide", "", "Keep the API.").unwrap();
+    assert!(
+        bare.starts_with("This is a markdown guide file for a repository."),
+        "prompt = {bare:?}"
     );
 }
 
@@ -386,6 +422,48 @@ fn plain_text_from_a_cli_is_the_answer() {
     let (_, logs, done) = collect(&host, &request(AiTool::Codex, "", "task", "", "Worse text.")).unwrap();
     assert_eq!(logs, ["text:Better text.\n"]);
     assert_eq!(done.text, "Better text.");
+}
+
+#[test]
+fn a_result_block_is_not_written_into_the_field() {
+    let summary = "===== RESULT =====\\n- Rewrote the field\\n===== END RESULT =====";
+    let host = FakeHost::new().printing(
+        &format!(
+            "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"Clearer wording.\"}}]}}}}\n{{\"type\":\"result\",\"result\":\"{summary}\"}}"
+        ),
+        "",
+    );
+    let text = generate_text_with(
+        &host,
+        &Ctx::background(),
+        &request(AiTool::Cursor, "", "guide", "AGENTS.md", "rough"),
+    )
+    .unwrap();
+    assert_eq!(text, "Clearer wording.");
+
+    let host = FakeHost::new().printing(
+        &format!("{{\"type\":\"result\",\"result\":\"Clearer wording.\\n\\n{summary}\"}}"),
+        "",
+    );
+    let text = generate_text_with(
+        &host,
+        &Ctx::background(),
+        &request(AiTool::Claude, "", "prompt", "planner", "rough"),
+    )
+    .unwrap();
+    assert_eq!(text, "Clearer wording.");
+
+    let host = FakeHost::new().printing(
+        &format!("{{\"type\":\"result\",\"result\":\"## Name\\nAda\\n\\n{summary}\"}}"),
+        "",
+    );
+    let text = generate_text_with(
+        &host,
+        &Ctx::background(),
+        &request(AiTool::Codex, "", "prompt_input", "", "## Name\nAda"),
+    )
+    .unwrap();
+    assert_eq!(text, "## Name\nAda");
 }
 
 #[test]

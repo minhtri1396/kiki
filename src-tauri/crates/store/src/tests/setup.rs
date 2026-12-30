@@ -415,6 +415,26 @@ fn open_drops_orca_agent() {
 }
 
 #[test]
+fn save_keeps_input_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::open(&join(dir.path(), "kiki.yaml")).unwrap();
+    let mut snap = db.load().unwrap();
+    snap.input_tool = "claude".into();
+    snap.input_model = "sonnet".into();
+    db.save(&snap).unwrap();
+    let loaded = db.load().unwrap();
+    assert!(
+        loaded.input_tool == "claude" && loaded.input_model == "sonnet",
+        "loaded = {loaded:?}"
+    );
+    let text = fs::read_to_string(db.file()).unwrap();
+    assert!(
+        text.contains("input_tool: claude") && text.contains("input_model: sonnet"),
+        "setup =\n{text}"
+    );
+}
+
+#[test]
 fn tools_stay_out_of_setup_file() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::open(&join(dir.path(), "kiki.yaml")).unwrap();

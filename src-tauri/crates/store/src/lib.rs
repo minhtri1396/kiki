@@ -22,8 +22,8 @@ pub use runs::{AskQuestion, RunSection, RunUpdate, TaskRun};
 pub use setup::{migrate, remove_index_folder, TeamFolder};
 pub use store::{data_dir, detail_limit, open, path, Store};
 pub use tasks::{
-    is_task_not_found, AgentInput, AgentStatus, Column, ErrTaskNotFound, RunPhase, Task, TaskAgent, TaskError,
-    TaskInput, UnknownValue,
+    is_task_not_found, AgentInput, AgentStatus, Column, ErrTaskNotFound, RunPhase, Task, TaskAgent, TaskAgentInputs,
+    TaskError, TaskInput, TaskInputValue, UnknownValue,
 };
 
 #[cfg(test)]

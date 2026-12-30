@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 
-use super::model::{TaskDraft, TaskError, TaskInput};
+use super::model::{TaskAgentInputs, TaskDraft, TaskError, TaskInput, TaskInputValue};
 use super::state::{AgentStatus, Column};
 
 /// `^[A-Z][A-Z0-9]{1,9}-[0-9]+$`
@@ -77,6 +77,7 @@ pub(crate) fn normalize_task(input: TaskInput) -> Result<TaskDraft> {
             agents.push(id);
         }
     }
+    let inputs = clean_inputs(&agents, input.inputs)?;
     Ok(TaskDraft {
         name,
         description,
@@ -88,5 +89,50 @@ pub(crate) fn normalize_task(input: TaskInput) -> Result<TaskDraft> {
         epic_board_name: input.epic_board_name,
         epic_owner: input.epic_owner,
         agents,
+        inputs,
     })
+}
+
+/// Keeps a confirmed value only for an agent on the task. An empty value is dropped.
+fn clean_inputs(agents: &[String], inputs: Vec<TaskAgentInputs>) -> Result<Vec<TaskAgentInputs>, TaskError> {
+    let mut out = Vec::new();
+    for group in inputs {
+        let agent_id = group.agent_id.trim();
+        if agent_id.is_empty() || !agents.iter().any(|id| id == agent_id) {
+            continue;
+        }
+        if group.inputs.len() > 40 {
+            return Err(TaskError::new("An agent can take at most 40 inputs."));
+        }
+        let mut values = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for item in group.inputs {
+            let name = item.name.trim();
+            let value = item.value.trim();
+            if name.is_empty() || value.is_empty() {
+                continue;
+            }
+            if name.len() > 200 {
+                return Err(TaskError::new("An input name is longer than 200 characters."));
+            }
+            if value.len() > 4000 {
+                return Err(TaskError::new("An input is longer than 4000 characters."));
+            }
+            if !seen.insert(name.to_string()) {
+                continue;
+            }
+            values.push(TaskInputValue {
+                name: name.to_string(),
+                value: value.to_string(),
+            });
+        }
+        if values.is_empty() {
+            continue;
+        }
+        out.push(TaskAgentInputs {
+            agent_id: agent_id.to_string(),
+            inputs: values,
+        });
+    }
+    Ok(out)
 }

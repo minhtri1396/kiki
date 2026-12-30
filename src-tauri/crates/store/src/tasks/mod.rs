@@ -14,7 +14,10 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 pub(crate) use ids::new_task_id;
-pub use model::{is_task_not_found, AgentInput, ErrTaskNotFound, Task, TaskAgent, TaskError, TaskInput};
+pub use model::{
+    is_task_not_found, AgentInput, ErrTaskNotFound, Task, TaskAgent, TaskAgentInputs, TaskError, TaskInput,
+    TaskInputValue,
+};
 pub(crate) use repo::TaskRepo;
 pub use state::{AgentStatus, Column, RunPhase, UnknownValue};
 pub(crate) use validate::epic_key_matches;
