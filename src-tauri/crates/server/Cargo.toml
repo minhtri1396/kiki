@@ -30,6 +30,7 @@ kiki-store.workspace = true
 kiki-teamfolder.workspace = true
 kiki-toolchain.workspace = true
 kiki-tools.workspace = true
+kiki-plugin.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]

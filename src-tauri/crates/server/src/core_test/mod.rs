@@ -6,6 +6,7 @@ mod atlassian;
 mod generate;
 mod indexes;
 mod open;
+mod settings_plugins;
 mod settings_tools;
 mod templates;
 
@@ -65,6 +66,9 @@ fn new_test_server() -> TestApp {
     srv.mcp_home = root.join("home").to_str().unwrap().to_string();
     srv.rtk_hooks = Some(Arc::new(|_, _| Ok(())));
     srv.guard_hooks = Some(Arc::new(|_, _| Ok(())));
+    srv.plugin_sync = Some(Arc::new(|_, _, _| Ok(())));
+    srv.plugin_missing = Some(Arc::new(|_, _| Ok(kiki_plugin::Scan::default())));
+    srv.plugin_catch_up = Some(Arc::new(|_, _| Ok(())));
     TestApp { srv, root, _dir: dir }
 }
 

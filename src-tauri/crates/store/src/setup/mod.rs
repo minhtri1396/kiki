@@ -2,12 +2,14 @@
 //! files, tool settings and MCP credentials live in their own modules.
 //!
 //! * `doc`: kiki.yaml. * `lenient`: yaml.v3-style readers. * `repos`: `repos/<id>.yaml`.
-//! * `tools`: tools.yaml. * `atlassian`: mcp.yaml. * `legacy`: files an older KIKI wrote beside the app.
+//! * `tools`: tools.yaml. * `plugins`: plugins.yaml. * `atlassian`: mcp.yaml.
+//! * `legacy`: files an older KIKI wrote beside the app.
 
 mod atlassian;
 mod doc;
 mod legacy;
 pub(crate) mod lenient;
+mod plugins;
 mod repos;
 mod tools;
 

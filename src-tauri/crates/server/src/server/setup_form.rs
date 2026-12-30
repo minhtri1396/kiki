@@ -49,6 +49,8 @@ pub(crate) struct SetupForm {
     repos: Vec<RepoForm>,
     pub(super) atlassian: Option<AtlassianBody>,
     pub(super) tools: Option<tools::Settings>,
+    /// Catalog plugin id to on or off. Missing means this save does not change plugins.
+    pub(super) plugins: Option<BTreeMap<String, bool>>,
 }
 
 impl SetupForm {

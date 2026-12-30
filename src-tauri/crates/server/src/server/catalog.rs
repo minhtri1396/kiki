@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use kiki_agentdef as agentdef;
 use kiki_agentfile as agentfile;
 use kiki_mcp as mcp;
+use kiki_plugin::Selection;
 use kiki_tools as tools;
 
 /// The saved choice that meant "all of Atlassian" before Jira and Confluence were listed apart.
@@ -103,6 +104,27 @@ pub(crate) fn named_json(list: &[NamedId]) -> Vec<Value> {
             let id = item.id.trim();
             let name = item.name.trim();
             json!({ "id": id, "name": if name.is_empty() { id } else { name } })
+        })
+        .collect()
+}
+
+/// Every catalog plugin with its Settings state, for the Settings page.
+pub(crate) fn plugin_choice_json(cfg: &Selection) -> Vec<Value> {
+    kiki_plugin::catalog()
+        .into_iter()
+        .map(|item| {
+            json!({
+                "id": item.id,
+                "name": item.name,
+                "category": item.category,
+                "detail": item.detail,
+                "page": item.page,
+                "origin": match item.origin {
+                    kiki_plugin::Origin::Github => "github",
+                    kiki_plugin::Origin::Kiki => "kiki",
+                },
+                "enabled": cfg.on(item.id),
+            })
         })
         .collect()
 }

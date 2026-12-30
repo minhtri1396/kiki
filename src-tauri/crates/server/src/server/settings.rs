@@ -1,4 +1,7 @@
-//! Settings: the setup form, repository folders, the tools and MCP servers turned on, and the RTK command hook.
+//! Settings: the setup form, repository folders, the tools and MCP servers turned on, the RTK command hook,
+//! and the plugins installed into the AI tool CLIs.
+
+use std::collections::BTreeMap;
 
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
@@ -6,6 +9,7 @@ use serde_json::json;
 
 use kiki_console as console;
 use kiki_mcp as mcp;
+use kiki_plugin::{Gap, Selection};
 use kiki_toolchain as toolchain;
 use kiki_tools as tools;
 use kiki_util::path;
@@ -24,6 +28,10 @@ pub(crate) struct SettingsController;
 impl Controller for SettingsController {
     fn register(router: &mut Router<Server>) {
         router.api("PUT /api/setup", |server, req| server.save_setup(read_json(req)?));
+        router.api("GET /api/plugins/missing", |server, _| server.plugin_gaps());
+        router.api("POST /api/plugins/install", |server, _| {
+            server.install_missing_plugins()
+        });
         router.api("POST /api/repos/services", |_, req| {
             #[derive(Deserialize, Default)]
             #[serde(default)]
@@ -92,6 +100,9 @@ impl Server {
         if let Some(settings) = &form.tools {
             self.save_tools(settings)?;
         }
+        if let Some(plugins) = &form.plugins {
+            self.save_plugins(plugins)?;
+        }
         self.sync_agent_files().or_status(500)?;
         self.state_reply()
     }
@@ -103,6 +114,59 @@ impl Server {
         let next = mcp::apply(&saved, &body.form());
         next.validate().or_status(400)?;
         Ok(Some(next))
+    }
+
+    /// Saves the plugin choices and installs or disables them in each AI tool whose CLI is installed.
+    /// The CLIs are updated only when the choice changed, and before the file is written, so a failed
+    /// install leaves the saved choice unchanged.
+    fn save_plugins(&self, flags: &BTreeMap<String, bool>) -> ApiResult<()> {
+        let next = Selection::from_flags(flags).or_status(400)?;
+        let previous = self.store.plugins().or_status(500)?;
+        if previous != next {
+            self.sync_plugins(&previous, &next).or_status(400)?;
+        }
+        self.store.save_plugins(&next).or_status(400)?;
+        Ok(())
+    }
+
+    /// Enabled plugins that an installed CLI does not have yet.
+    fn plugin_gaps(&self) -> ApiResult<crate::http::Response> {
+        let enabled = self.store.plugins().or_status(500)?;
+        let home = self.hook_home().or_status(500)?;
+        let scan = match &self.plugin_missing {
+            Some(missing) => missing(&home, &enabled),
+            None => kiki_plugin::missing_machine(&home, &enabled),
+        }
+        .or_status(500)?;
+        Ok(write_json(
+            200,
+            &json!({
+                "missing": plugin_gap_json(&scan.missing),
+                "errors": scan.errors,
+            }),
+        ))
+    }
+
+    /// Installs enabled plugins that an installed CLI does not have, then stores the choice.
+    fn install_missing_plugins(&self) -> ApiResult<crate::http::Response> {
+        let enabled = self.store.plugins().or_status(500)?;
+        let home = self.hook_home().or_status(500)?;
+        match &self.plugin_catch_up {
+            Some(catch_up) => catch_up(&home, &enabled),
+            None => kiki_plugin::install_missing_machine(&home, &enabled),
+        }
+        .or_status(400)?;
+        self.store.save_plugins(&enabled).or_status(400)?;
+        self.state_reply()
+    }
+
+    /// Installs or disables plugins so the CLIs match `next`.
+    fn sync_plugins(&self, previous: &Selection, next: &Selection) -> Result<()> {
+        let home = self.hook_home()?;
+        match &self.plugin_sync {
+            Some(sync) => sync(&home, previous, next),
+            None => kiki_plugin::sync_machine(&home, previous, next),
+        }
     }
 
     /// Saves the tool choices and installs or removes the hooks they turn on.
@@ -162,4 +226,18 @@ impl Server {
             _ => Err(anyhow!("$HOME is not defined")),
         }
     }
+}
+
+fn plugin_gap_json(gaps: &[Gap]) -> Vec<serde_json::Value> {
+    gaps.iter()
+        .filter_map(|gap| {
+            let plugin = kiki_plugin::find(gap.plugin)?;
+            Some(json!({
+                "tool": gap.tool.id(),
+                "toolName": kiki_plugin::tool_title(gap.tool),
+                "id": plugin.id,
+                "name": plugin.name,
+            }))
+        })
+        .collect()
 }

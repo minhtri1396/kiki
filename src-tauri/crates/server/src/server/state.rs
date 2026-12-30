@@ -7,7 +7,7 @@ use kiki_agentfile as agentfile;
 use kiki_console as console;
 
 use super::agent_json::agent_row;
-use super::catalog::{mcps_from_atlassian, named_json, tool_choice_json, tools_from};
+use super::catalog::{mcps_from_atlassian, named_json, plugin_choice_json, tool_choice_json, tools_from};
 use super::models::model_json;
 use super::state_rows::{index_rows, repo_rows};
 use super::Server;
@@ -46,6 +46,7 @@ impl Server {
         let team = self.team_status()?;
         let atlassian = self.store.atlassian()?;
         let saved_tools = self.load_tools()?;
+        let saved_plugins = self.store.plugins()?;
         Ok(json!({
             "root": self.root,
             "setupFile": self.store.file(),
@@ -70,6 +71,7 @@ impl Server {
             "mcps": named_json(&mcps_from_atlassian(&atlassian)),
             "tools": named_json(&tools_from(&saved_tools)),
             "toolChoices": tool_choice_json(&saved_tools),
+            "pluginChoices": plugin_choice_json(&saved_plugins),
             "guardrails": saved_tools.guardrails_on(),
         }))
     }

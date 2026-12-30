@@ -18,6 +18,7 @@ kiki-console.workspace = true
 kiki-mcp.workspace = true
 kiki-toolchain.workspace = true
 kiki-tools.workspace = true
+kiki-plugin.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -12,7 +12,10 @@ use kiki_orca::Client;
 use kiki_store::Store;
 use kiki_util::Ctx;
 
-use super::{BranchNamerFn, BrowserFn, GuardHooksFn, GuardState, ModelsState, RtkHooksFn, Server};
+use super::{
+    BranchNamerFn, BrowserFn, GuardHooksFn, GuardState, ModelsState, PluginCatchUpFn, PluginMissingFn, PluginSyncFn,
+    RtkHooksFn, Server,
+};
 use crate::controller::build_router;
 use crate::team::FolderPicker;
 
@@ -25,6 +28,9 @@ pub struct ServerBuilder {
     atlassian: AtlassianApi,
     mcp_home: String,
     rtk_hooks: Option<RtkHooksFn>,
+    plugin_sync: Option<PluginSyncFn>,
+    plugin_missing: Option<PluginMissingFn>,
+    plugin_catch_up: Option<PluginCatchUpFn>,
     guard_hooks: Option<GuardHooksFn>,
     branch_namer: Option<BranchNamerFn>,
     browser: BrowserFn,
@@ -41,6 +47,9 @@ impl ServerBuilder {
             atlassian: AtlassianApi::default(),
             mcp_home: String::new(),
             rtk_hooks: None,
+            plugin_sync: None,
+            plugin_missing: None,
+            plugin_catch_up: None,
             guard_hooks: None,
             branch_namer: None,
             browser: Arc::new(crate::open::open_in_browser),
@@ -57,6 +66,33 @@ impl ServerBuilder {
     /// Replaces the installer of the RTK command hook.
     pub fn rtk_hooks(mut self, hooks: impl Fn(&str, bool) -> Result<()> + Send + Sync + 'static) -> ServerBuilder {
         self.rtk_hooks = Some(Arc::new(hooks));
+        self
+    }
+
+    /// Replaces the check that compares enabled plugins with the CLIs on this computer.
+    pub fn plugin_missing(
+        mut self,
+        missing: impl Fn(&str, &kiki_plugin::Selection) -> Result<kiki_plugin::Scan> + Send + Sync + 'static,
+    ) -> ServerBuilder {
+        self.plugin_missing = Some(Arc::new(missing));
+        self
+    }
+
+    /// Replaces the installer that adds enabled plugins a CLI does not have yet.
+    pub fn plugin_catch_up(
+        mut self,
+        catch_up: impl Fn(&str, &kiki_plugin::Selection) -> Result<()> + Send + Sync + 'static,
+    ) -> ServerBuilder {
+        self.plugin_catch_up = Some(Arc::new(catch_up));
+        self
+    }
+
+    /// Replaces the installer that turns plugins on or off in the AI tool CLIs.
+    pub fn plugin_sync(
+        mut self,
+        sync: impl Fn(&str, &kiki_plugin::Selection, &kiki_plugin::Selection) -> Result<()> + Send + Sync + 'static,
+    ) -> ServerBuilder {
+        self.plugin_sync = Some(Arc::new(sync));
         self
     }
 
@@ -107,6 +143,9 @@ impl ServerBuilder {
             guard: Arc::new(Mutex::new(GuardState::default())),
             mcp_home: self.mcp_home,
             rtk_hooks: self.rtk_hooks,
+            plugin_sync: self.plugin_sync,
+            plugin_missing: self.plugin_missing,
+            plugin_catch_up: self.plugin_catch_up,
             guard_hooks: self.guard_hooks,
             branch_namer: self.branch_namer,
             browser: self.browser,

@@ -5,6 +5,7 @@ use std::path::Path as FsPath;
 
 use kiki_console as console;
 use kiki_mcp::{Atlassian, Service};
+use kiki_plugin::Selection;
 use kiki_tools::Settings;
 
 use super::*;
@@ -453,6 +454,39 @@ fn tools_stay_out_of_setup_file() {
     );
     let cleared = db.tools().unwrap();
     assert!(cleared.empty(), "cleared = {cleared:?}");
+}
+
+#[test]
+fn plugins_stay_out_of_setup_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::open(&join(dir.path(), "kiki.yaml")).unwrap();
+    assert_eq!(
+        db.plugins().unwrap().enabled_ids(),
+        ["kiki-task"],
+        "a missing file should turn KIKI task on"
+    );
+    db.save_plugins(&Selection::from_ids(["diagram-design", "gone"]))
+        .unwrap();
+    let got = db.plugins().unwrap();
+    assert_eq!(got.enabled_ids(), ["diagram-design"]);
+    let setup = fs::read_to_string(db.file()).unwrap();
+    assert!(
+        !setup.contains("diagram-design"),
+        "setup file contains plugin settings:\n{setup}"
+    );
+    let text = fs::read_to_string(dir.path().join("plugins.yaml")).unwrap();
+    assert!(
+        text.contains("enabled:\n    - diagram-design")
+            && !text.contains("gone")
+            && text.contains("Agents do not read this file"),
+        "plugins file =\n{text}"
+    );
+    db.save_plugins(&Selection::none()).unwrap();
+    let cleared = fs::read_to_string(dir.path().join("plugins.yaml")).unwrap();
+    assert!(
+        cleared.contains("enabled: []") && db.plugins().unwrap().is_empty(),
+        "turning every plugin off brought KIKI task back:\n{cleared}"
+    );
 }
 
 #[test]

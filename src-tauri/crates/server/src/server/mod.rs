@@ -58,6 +58,12 @@ pub(crate) mod controllers {
 
 /// Installs or removes a command hook for the user at `home`: `(home, on)`.
 pub type RtkHooksFn = Arc<dyn Fn(&str, bool) -> Result<()> + Send + Sync>;
+/// Installs or disables plugins for the user at `home`: `(home, previous, next)`.
+pub type PluginSyncFn = Arc<dyn Fn(&str, &kiki_plugin::Selection, &kiki_plugin::Selection) -> Result<()> + Send + Sync>;
+/// Reads which enabled plugins are missing from the CLIs at `home`: `(home, enabled)`.
+pub type PluginMissingFn = Arc<dyn Fn(&str, &kiki_plugin::Selection) -> Result<kiki_plugin::Scan> + Send + Sync>;
+/// Installs enabled plugins that the CLIs at `home` do not have yet: `(home, enabled)`.
+pub type PluginCatchUpFn = Arc<dyn Fn(&str, &kiki_plugin::Selection) -> Result<()> + Send + Sync>;
 /// Installs or removes the guardrail hooks of every AI tool: `(home, on)`.
 pub type GuardHooksFn = Arc<dyn Fn(&str, bool) -> Result<()> + Send + Sync>;
 /// Rewrites a task name into a short English name for a git branch: `(ctx, tool, model, name)`.
@@ -94,6 +100,12 @@ pub struct Server {
     pub mcp_home: String,
     /// `None` uses `kiki_tools::sync_hooks`.
     pub rtk_hooks: Option<RtkHooksFn>,
+    /// `None` uses `kiki_plugin::sync_machine`.
+    pub plugin_sync: Option<PluginSyncFn>,
+    /// `None` uses `kiki_plugin::missing_machine`.
+    pub plugin_missing: Option<PluginMissingFn>,
+    /// `None` uses `kiki_plugin::install_missing_machine`.
+    pub plugin_catch_up: Option<PluginCatchUpFn>,
     /// `None` uses the guard crate.
     pub guard_hooks: Option<GuardHooksFn>,
     /// `None` uses the Generate text AI tool.
