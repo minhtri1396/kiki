@@ -37,6 +37,10 @@ impl Server {
 
     /// The `/api/state` document.
     pub(crate) fn snapshot(&self) -> Result<Value> {
+        let listen_url = {
+            let guard = self.guard.lock().unwrap_or_else(|err| err.into_inner());
+            guard.url.clone()
+        };
         let snap = self.load()?;
         let launches = self.store.launches(50)?;
         let tasks = self.store.tasks()?;
@@ -49,6 +53,7 @@ impl Server {
         let saved_plugins = self.store.plugins()?;
         Ok(json!({
             "root": self.root,
+            "listenUrl": listen_url,
             "setupFile": self.store.file(),
             "agentPath": agent_path,
             "workspaceId": snap.workspace_id,

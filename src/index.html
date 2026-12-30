@@ -29,11 +29,11 @@
   <div class="section-bar">
     <nav class="tabs" aria-label="Sections">
       <button type="button" data-tab="tasks" aria-selected="true" disabled>Tasks</button>
-      <button type="button" data-tab="templates" aria-selected="false" disabled>Templates</button>
       <button type="button" data-tab="agents" data-advanced hidden aria-selected="false" disabled>Agents</button>
       <button type="button" data-tab="repos" data-advanced hidden aria-selected="false" disabled>Repositories</button>
       <button type="button" data-tab="workflow" data-advanced hidden aria-selected="false" disabled>Topology</button>
       <button type="button" data-tab="team" class="tab-with-badge" aria-selected="false" disabled>Team Sharing<span id="team-tab-badge" class="badge wait tab-corner" hidden>Not matched</span></button>
+      <button type="button" data-tab="templates" aria-selected="false" disabled>Templates</button>
     </nav>
   </div>
   </div>
@@ -124,6 +124,11 @@
           <span id="task-column" class="badge">TODO</span>
         </div>
         <p id="task-id" class="hint" hidden></p>
+        <ol id="task-steps" class="task-steps" hidden>
+          <li data-task-step="1">Step 1: Task and agents</li>
+          <li data-task-step="2">Step 2: Agent inputs</li>
+        </ol>
+        <div id="task-step-setup">
         <div class="field" id="task-group-field">
           <span id="task-group-label">Group</span>
           <div class="task-group-picker">
@@ -154,6 +159,12 @@
         </div>
         <p id="task-lead" class="hint">Turn on the agents for this task. Start sends the name and description to the agents that are on, groups them by this group ID, and moves this task to In Progress. Kiki shows each agent's thinking and replies. When an agent asks a question or finishes, its status becomes Waiting for review. Approve marks that agent Completed. When every agent is Completed, the task moves to Done.</p>
         </div>
+        <div id="task-input-busy" class="compose ai-rewriting task-input-busy" hidden role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Updating each agent's inputs.</span>
+        </div>
+        <div id="task-input-review" class="task-input-review" hidden></div>
+        </div>
         <div id="task-agents"></div>
       </div>
       <p id="task-error" class="result error" hidden></p>
@@ -162,6 +173,7 @@
       <div class="actions">
         <button type="button" id="task-delete" class="danger" hidden>Delete</button>
         <button type="button" id="task-cancel">Cancel</button>
+        <button type="button" id="task-back" hidden>Back</button>
         <button type="button" id="task-save">Save</button>
         <button type="submit" id="task-go" class="primary" value="start">Start</button>
       </div>
@@ -178,6 +190,20 @@
       <div class="actions">
         <button type="button" id="task-start-back">Back</button>
         <button type="submit" id="task-start-go" class="primary">Start on Orca</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="task-setup-dialog">
+    <form method="dialog" id="task-setup-form">
+      <div class="dialog-body">
+        <h2 id="task-setup-title">Setting up on Orca</h2>
+        <p id="task-setup-name" class="hint"></p>
+        <p class="hint">Stop removes the worktrees this setup created and moves the task back to TODO.</p>
+        <ol id="task-setup-steps" class="task-setup-steps"></ol>
+      </div>
+      <p id="task-setup-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="button" id="task-setup-stop" class="danger">Stop</button>
       </div>
     </form>
   </dialog>
@@ -616,6 +642,20 @@
       </div>
     </form>
   </dialog>
+  <dialog id="template-overwrite-dialog">
+    <form method="dialog" id="template-overwrite-form">
+      <div class="dialog-body">
+        <h2>Overwrite local agents and repositories?</h2>
+        <p id="template-overwrite-text" class="hint"></p>
+        <ul id="template-overwrite-list"></ul>
+      </div>
+      <p id="template-overwrite-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="submit" value="cancel">Cancel</button>
+        <button type="submit" id="template-overwrite-confirm" class="danger" value="confirm">Overwrite</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="template-talk-dialog">
     <div class="reader-bar">
       <h2 id="template-talk-title">How agents talk</h2>
@@ -624,6 +664,35 @@
     <div class="actions">
       <button type="button" id="template-talk-close">Close</button>
     </div>
+  </dialog>
+  <dialog id="guide-dialog">
+    <form method="dialog" id="guide-form">
+      <div class="reader-bar">
+        <h2 id="guide-dialog-title">Guide file</h2>
+        <span class="preview-toggle">
+          <span>Preview</span>
+          <button type="button" class="switch" id="guide-preview" aria-pressed="false" aria-label="Preview">
+            <span class="switch-knob"></span>
+          </button>
+        </span>
+      </div>
+      <p id="guide-dialog-path" class="hint"></p>
+      <p id="guide-dialog-empty" class="hint" hidden></p>
+      <div class="dialog-body" id="guide-editor">
+        <div class="field">
+          <div class="compose">
+            <textarea id="guide-content" spellcheck="true" placeholder="Write the guide in markdown."></textarea>
+            <button type="button" class="field-generate" data-generate="guide" aria-label="Rewrite by AI">Rewrite by AI</button>
+          </div>
+        </div>
+        <div id="guide-preview-body" class="markdown" hidden></div>
+      </div>
+      <p id="guide-dialog-error" class="result error" hidden></p>
+      <div class="actions">
+        <button type="submit" value="cancel">Cancel</button>
+        <button type="button" id="guide-save" class="primary">Save</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="prompt-reader">
     <div class="reader-bar">

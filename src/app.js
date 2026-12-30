@@ -1,4 +1,12 @@
-const state = { data: null, templateList: [], agentId: null, editingAgentId: "", creatingAgent: false, setupBusy: new Set(), pendingRepoIndex: null, checkingIndexes: new Set(), tab: "tasks", taskView: "board", indexChoice: {}, taskId: "", taskQuery: "", taskDoneFrom: "", taskDoneTo: "" };
+const state = { data: null, templateList: [], agentId: null, editingAgentId: "", creatingAgent: false, setupBusy: new Set(), pendingRepoIndex: null, checkingIndexes: new Set(), tab: "tasks", taskView: "board", indexChoice: {}, taskId: "", taskStep: 1, taskQuery: "", taskDoneFrom: "", taskDoneTo: "", documentRepo: savedDocumentRepo(), documentRepoChoice: savedDocumentRepo(), documentPath: "", documentTree: null, documentTreeFor: "", documentError: "", documentLoading: false, documentCollapsed: {}, documentToken: 0, documentTreeQuery: "", documentQuery: "", documentFindCount: 0, documentFindIndex: 0, documentExpanded: false };
+
+function savedDocumentRepo() {
+  try {
+    return localStorage.getItem("kiki-document-repo") || "";
+  } catch (error) {
+    return "";
+  }
+}
 let pageScrollLock = null;
 
 function lockPageScroll() {
@@ -436,8 +444,10 @@ function renderRepos(data) {
     const card = el("article", "card");
     const head = el("div", "repo-head");
     const title = el("div");
-    title.append(el("h3", "", repoTitle(repo.kind)));
-    title.append(el("p", "id", repo.kind));
+    const name = el("div", "repo-title");
+    name.append(el("h3", "", repoTitle(repo.kind)));
+    if (repo.kind === state.documentRepo) name.append(documentRepoBadge());
+    title.append(name, el("p", "id", repo.kind));
     head.append(title, repoNameActions(repo.kind));
     card.append(head, repoFolderSection(repo), repoIndexSection(repo));
     grid.append(card);
@@ -446,6 +456,27 @@ function renderRepos(data) {
   panel.append(saveButton());
   if (state.checkingIndexes.size) markIndexesChecking();
   if (state.setupBusy.size) paintRepoSetupButtons();
+}
+
+function documentRepoBadge() {
+  const badge = el("span", "badge ok", "Documents");
+  badge.dataset.documentRepo = "1";
+  badge.title = "This repository is the document folder in Tasks.";
+  return badge;
+}
+
+function paintDocumentRepoLabels() {
+  const panel = document.querySelector("#panel-repos");
+  if (!panel) return;
+  for (const card of panel.querySelectorAll(".repo-grid > .card")) {
+    const id = card.querySelector(".repo-head .id");
+    const name = card.querySelector(".repo-title");
+    if (!id || !name) continue;
+    const badge = name.querySelector("[data-document-repo]");
+    if (id.textContent === state.documentRepo) {
+      if (!badge) name.append(documentRepoBadge());
+    } else if (badge) badge.remove();
+  }
 }
 
 function repoNameActions(kind) {
@@ -561,16 +592,18 @@ async function confirmDeleteRepo() {
 
 function renderConfig(data) {
   document.querySelector("#settings-hint").textContent =
-    "Press Save to write Workspace, Agent Orchestration, and Generate text to " + data.setupFile + ". MCP credentials are saved in mcp.yaml beside that file. Tokens stay there and are not written into the setup file agents read. Tools are saved in tools.yaml beside that file. Appearance applies immediately and stays on this computer. The team folder is saved from Team Sharing. Close discards other unsaved changes.";
+    "Press Save to write Workspace, Agent Orchestration, Generate text, and Agent inputs to " + data.setupFile + ". MCP credentials are saved in mcp.yaml beside that file. Tokens stay there and are not written into the setup file agents read. Tools are saved in tools.yaml beside that file. Plugins are saved in plugins.yaml beside that file. Appearance applies immediately and stays on this computer. The team folder is saved from Team Sharing. Close discards other unsaved changes.";
   const settings = el("div", "setup-row");
   settings.append(renderSetupMode());
   settings.append(renderAppearance());
   settings.append(field("Workspace", "text", "workspace-id", data.workspaceId));
   settings.append(renderOrchestration(data));
   settings.append(renderGenerate(data));
+  settings.append(renderInputs(data));
   settings.append(renderGuardrails(data.guardrails !== false));
   settings.append(renderMCP(data.atlassian || {}));
   settings.append(renderTools(data.toolChoices || []));
+  settings.append(renderPlugins(data.pluginChoices || []));
   document.querySelector("#settings-fields").replaceChildren(settings);
 }
 
@@ -660,6 +693,38 @@ function renderGenerate(data) {
     model.append(option);
   }
   model.dataset.saved = model.value;
+  modelField.append(model);
+  grid.append(toolField, modelField);
+  section.append(grid);
+  return section;
+}
+
+function renderInputs(data) {
+  const section = el("section", "input-setup");
+  section.append(el("h3", "", "Agent inputs"));
+  section.append(el("p", "hint", "AI Tool and model used when KIKI fills each agent's inputs from the task name and description, on create and on update. KIKI runs that tool's CLI."));
+  const grid = el("div", "agent-grid");
+  const toolField = el("label", "field");
+  toolField.append(el("span", "", "AI Tool"));
+  const tool = el("select");
+  tool.id = "input-tool";
+  const toolName = usableTool(data.inputTool || data.generateTool);
+  fillToolSelect(tool, toolName);
+  tool.dataset.saved = data.inputTool ? tool.value : "";
+  toolField.append(tool);
+  const modelField = el("label", "field");
+  modelField.append(el("span", "", "Model"));
+  const model = el("select");
+  model.id = "input-model";
+  const modelName = data.inputModel || (data.inputTool ? defaultModel(toolName) : (data.generateModel || defaultModel(toolName)));
+  fillModels(model, toolName, modelName);
+  if (modelName && ![...model.options].some((option) => option.value === modelName)) {
+    const option = el("option", "", modelName);
+    option.value = modelName;
+    option.selected = true;
+    model.append(option);
+  }
+  model.dataset.saved = data.inputTool ? model.value : "";
   modelField.append(model);
   grid.append(toolField, modelField);
   section.append(grid);
@@ -766,6 +831,73 @@ function toolSwitch(tool) {
   button.setAttribute("aria-label", "Use " + (tool.name || tool.id));
   button.append(el("span", "switch-knob"));
   return button;
+}
+
+function renderPlugins(choices) {
+  const section = el("section", "tools-setup wide");
+  section.append(el("h3", "", "Plugins"));
+  section.append(el("p", "hint", "Each plugin applies to every agent. Turning one on installs it for each AI tool whose CLI is on this computer: Cursor, Claude, Codex, and Gemini. Turning it off disables that plugin in those tools. A tool with no CLI is left alone. Opening the app installs a turned-on plugin that an installed CLI does not have yet. Save writes the choice to plugins.yaml beside the setup file. Agents do not read that file."));
+  let category = "";
+  for (const plugin of choices) {
+    const next = plugin.category || "Plugins";
+    if (next !== category) {
+      category = next;
+      section.append(el("h4", "plugin-category", category));
+    }
+    section.append(renderPluginCard(plugin));
+  }
+  return section;
+}
+
+function renderPluginCard(plugin) {
+  const card = el("div", "mcp-card");
+  const head = el("div", "mcp-head");
+  const title = el("div", "tool-title");
+  title.append(el("strong", "", plugin.name || plugin.id));
+  if (plugin.origin === "kiki") title.append(el("span", "badge", "Included with KIKI"));
+  head.append(title, pluginSwitch(plugin));
+  card.append(head);
+  const hint = el("p", "hint");
+  if (plugin.detail) hint.append(document.createTextNode(plugin.detail + " "));
+  if (plugin.page) {
+    const link = document.createElement("a");
+    link.className = "index-tool-link";
+    link.href = plugin.page;
+    link.dataset.url = plugin.page;
+    link.textContent = plugin.page;
+    hint.append(link);
+  }
+  card.append(hint);
+  return card;
+}
+
+function pluginSwitch(plugin) {
+  const button = el("button", "switch");
+  button.type = "button";
+  button.id = "plugin-" + plugin.id;
+  button.dataset.pluginToggle = plugin.id;
+  button.setAttribute("aria-pressed", plugin.enabled ? "true" : "false");
+  button.setAttribute("aria-label", "Use " + (plugin.name || plugin.id));
+  button.append(el("span", "switch-knob"));
+  return button;
+}
+
+function collectPlugins() {
+  const buttons = document.querySelectorAll("#settings-fields [data-plugin-toggle]");
+  if (!buttons.length) return null;
+  const plugins = {};
+  for (const button of buttons) plugins[button.dataset.pluginToggle] = button.getAttribute("aria-pressed") === "true";
+  return plugins;
+}
+
+function pluginsDirty() {
+  const choices = (state.data && state.data.pluginChoices) || [];
+  for (const plugin of choices) {
+    const button = document.querySelector("#settings-fields [data-plugin-toggle='" + CSS.escape(plugin.id) + "']");
+    if (!button) return false;
+    if ((button.getAttribute("aria-pressed") === "true") !== !!plugin.enabled) return true;
+  }
+  return false;
 }
 
 function collectTools() {
@@ -1691,13 +1823,18 @@ function configDirty() {
   const orchestrator = document.querySelector("#orchestrator");
   const tool = document.querySelector("#generate-tool");
   const model = document.querySelector("#generate-model");
-  if (!workspace || !orchestrator || !tool || !model) return false;
+  const inputTool = document.querySelector("#input-tool");
+  const inputModel = document.querySelector("#input-model");
+  if (!workspace || !orchestrator || !tool || !model || !inputTool || !inputModel) return false;
   return workspace.value !== (state.data.workspaceId || "")
     || orchestrator.value !== (state.data.orchestrator || "orca")
     || tool.value !== tool.dataset.saved
     || model.value !== model.dataset.saved
+    || inputTool.value !== inputTool.dataset.saved
+    || inputModel.value !== inputModel.dataset.saved
     || mcpDirty()
-    || toolsDirty();
+    || toolsDirty()
+    || pluginsDirty();
 }
 
 function syncSave() {
@@ -1777,7 +1914,7 @@ function generateButton(kind, subject) {
 }
 
 function placeGenerateButtons() {
-  for (const area of document.querySelectorAll("#agent-dialog .compose textarea, #agent-dialog .compose input:not([type='checkbox']), #task-dialog .compose textarea, #task-start-dialog .compose textarea")) {
+  for (const area of document.querySelectorAll("#agent-dialog .compose textarea, #agent-dialog .compose input:not([type='checkbox']), #task-dialog .compose textarea, #task-start-dialog .compose textarea, #guide-dialog .compose textarea")) {
     const compose = area.closest(".compose");
     if (!compose) continue;
     compose.classList.toggle("has-scroll", area.scrollHeight > area.clientHeight + 1);
@@ -1914,6 +2051,20 @@ function setGenerateValue(button, area, value) {
   storeGeneratedText(button, value);
   placeGenerateButtons();
   if (area.closest("#agent-prompt-fields")) syncAgentPromptMirror();
+  if (area.id === "guide-content") {
+    syncGuideEmptyNote();
+    const showing = document.querySelector("#guide-preview").getAttribute("aria-pressed") === "true";
+    if (showing) document.querySelector("#guide-preview-body").innerHTML = renderMarkdown(value);
+  }
+  if (area.dataset.taskInputValue) {
+    rememberTaskInputValue(area);
+    const block = area.closest(".field");
+    const toggle = block && block.querySelector("[data-prompt-preview]");
+    const preview = block && block.querySelector(".prompt-preview");
+    if (toggle && preview && toggle.getAttribute("aria-pressed") === "true") {
+      preview.innerHTML = renderMarkdown(area.value);
+    }
+  }
 }
 
 function generateButtonFor(target) {
@@ -2050,7 +2201,9 @@ function releaseRewriteField(area, compose, button, readOnly) {
   }
   if (compose) compose.classList.remove("ai-rewriting");
   if (button && button.isConnected) {
-    button.disabled = false;
+    const guide = document.querySelector("#guide-dialog");
+    const hold = button.dataset.generate === "guide" && guide && (!guide.open || guide.dataset.ready !== "1");
+    button.disabled = hold;
     button.classList.remove("busy");
     paintGenerateButton(button);
   }
@@ -2347,7 +2500,7 @@ function repoGuidesSection(repo) {
   const section = el("div", "repo-guides");
   section.dataset.repoGuides = repo.kind;
   section.append(el("p", "repo-region", "Guide files"));
-  section.append(el("p", "hint", "Each name is a markdown file in this repository, such as AGENTS.md. The launch prompt tells the agent to read these files and follow them."));
+  section.append(el("p", "hint", "Each name or path is a markdown file in this repository, such as AGENTS.md or docs/RULES.md. The launch prompt tells the agent to read these files and follow them. An empty file, or a file that is not there yet, is marked Empty."));
   const list = el("div", "guide-list");
   list.dataset.repoGuideList = repo.kind;
   for (const name of repo.guides || []) list.append(guideRow(repo.kind, "", name));
@@ -2371,11 +2524,219 @@ function guideRow(kind, service, value) {
   input.value = value || "";
   input.dataset.guideName = kind;
   if (service) input.dataset.guideService = service;
+  const empty = el("button", "badge warn guide-empty", "Empty");
+  empty.type = "button";
+  empty.hidden = true;
+  empty.dataset.openGuide = kind;
+  empty.title = "This guide file is empty. Open it to write the guide.";
+  const open = el("button", "icon-button");
+  open.type = "button";
+  open.dataset.openGuide = kind;
+  open.setAttribute("aria-label", "Open guide file");
+  open.title = "Open guide file";
+  open.append(editIcon());
   const remove = el("button", "", "Remove");
   remove.type = "button";
   remove.dataset.removeGuide = kind;
-  row.append(input, remove);
+  const name = el("div", "guide-name");
+  name.append(input, empty);
+  row.append(name, open, remove);
+  queueMicrotask(() => {
+    if (row.isConnected && input.value.trim()) refreshGuideRow(row);
+  });
   return row;
+}
+
+const guideStatusWait = new WeakMap();
+let guideCheck = 0;
+let guideLoad = 0;
+
+function queueGuideStatus(row) {
+  const wait = guideStatusWait.get(row);
+  if (wait) clearTimeout(wait);
+  guideStatusWait.set(row, setTimeout(() => refreshGuideRow(row), 250));
+}
+
+function paintGuideEmpty(row, empty) {
+  const note = row.querySelector(".guide-empty");
+  if (note) note.hidden = !empty;
+}
+
+async function refreshGuideRow(row) {
+  const input = row.querySelector("input[data-guide-name]");
+  if (!input || !row.isConnected) return;
+  const name = input.value.trim();
+  const token = String(++guideCheck);
+  row.dataset.guideCheck = token;
+  if (!name) {
+    paintGuideEmpty(row, false);
+    return;
+  }
+  try {
+    const data = await api("/api/repos/" + encodeURIComponent(input.dataset.guideName) + "/guide?path=" + encodeURIComponent(name));
+    if (!row.isConnected || row.dataset.guideCheck !== token || input.value.trim() !== name) return;
+    if (data.path && data.path !== name) {
+      input.value = data.path;
+      syncSave();
+    }
+    paintGuideEmpty(row, !!data.empty);
+  } catch (error) {
+    if (!row.isConnected || row.dataset.guideCheck !== token) return;
+    const message = error.message || "";
+    paintGuideEmpty(row, /no folder|folder is missing|does not exist/i.test(message));
+  }
+}
+
+function guideRowsNamed(kind, path) {
+  return [...document.querySelectorAll("#panel-repos input[data-guide-name]")].filter((input) => {
+    return input.dataset.guideName === kind && input.value.trim() === path;
+  });
+}
+
+function guideRewriteButton() {
+  return document.querySelector("#guide-dialog .field-generate");
+}
+
+function resetGuideRewrite(path) {
+  const button = guideRewriteButton();
+  if (!button) return;
+  if (path !== undefined) button.dataset.generateSubject = path;
+  generateUndo.delete(button);
+  paintGenerateButton(button);
+}
+
+function stopGuideRewrite() {
+  const button = guideRewriteButton();
+  const run = button && generateRuns.get(button);
+  if (run) run.abort();
+}
+
+function setGuidePreview(on) {
+  const toggle = document.querySelector("#guide-preview");
+  const area = document.querySelector("#guide-content");
+  const preview = document.querySelector("#guide-preview-body");
+  const compose = area && area.closest(".compose");
+  if (!toggle || !area || !preview) return;
+  toggle.setAttribute("aria-pressed", on ? "true" : "false");
+  if (on) {
+    preview.innerHTML = renderMarkdown(area.value);
+    preview.hidden = false;
+    area.hidden = true;
+    if (compose) compose.hidden = true;
+  } else {
+    preview.hidden = true;
+    preview.replaceChildren();
+    area.hidden = false;
+    if (compose) compose.hidden = false;
+    placeGenerateButtons();
+  }
+}
+
+function syncGuideEmptyNote() {
+  const dialog = document.querySelector("#guide-dialog");
+  const note = document.querySelector("#guide-dialog-empty");
+  const area = document.querySelector("#guide-content");
+  if (!dialog || !note || !area) return;
+  const blank = area.value.trim() === "";
+  note.hidden = !blank;
+  if (!blank) return;
+  note.textContent = dialog.dataset.exists === "1"
+    ? "This file is empty. Write the guide below."
+    : "This file does not exist yet. Write the guide below and save to create it.";
+}
+
+function setGuideDialogError(message) {
+  const error = document.querySelector("#guide-dialog-error");
+  if (!error) return;
+  error.hidden = !message;
+  error.textContent = message || "";
+}
+
+async function openGuideFile(button) {
+  const row = button.closest(".guide-row");
+  const input = row && row.querySelector("input[data-guide-name]");
+  if (!input) return;
+  const name = input.value.trim();
+  const kind = input.dataset.guideName;
+  if (!name) {
+    banner("Enter a guide file name or path.", true);
+    input.focus();
+    return;
+  }
+  const dialog = document.querySelector("#guide-dialog");
+  const load = ++guideLoad;
+  dialog.dataset.kind = kind;
+  dialog.dataset.path = name;
+  dialog.dataset.exists = "";
+  dialog.dataset.ready = "";
+  document.querySelector("#guide-dialog-title").textContent = name;
+  document.querySelector("#guide-dialog-path").textContent = "Loading…";
+  const area = document.querySelector("#guide-content");
+  area.value = "";
+  area.disabled = true;
+  document.querySelector("#guide-save").disabled = true;
+  stopGuideRewrite();
+  const rewrite = guideRewriteButton();
+  if (rewrite) rewrite.disabled = true;
+  resetGuideRewrite(name);
+  setGuidePreview(false);
+  setGuideDialogError("");
+  document.querySelector("#guide-dialog-empty").hidden = true;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const data = await api("/api/repos/" + encodeURIComponent(kind) + "/guide?path=" + encodeURIComponent(name));
+    if (load !== guideLoad || !dialog.open) return;
+    const path = data.path || name;
+    dialog.dataset.path = path;
+    dialog.dataset.exists = data.exists ? "1" : "";
+    dialog.dataset.ready = "1";
+    if (row.isConnected && input.value.trim() === name && path !== name) {
+      input.value = path;
+      syncSave();
+    }
+    document.querySelector("#guide-dialog-title").textContent = path;
+    document.querySelector("#guide-dialog-path").textContent = data.location || path;
+    area.value = data.content || "";
+    area.disabled = false;
+    document.querySelector("#guide-save").disabled = false;
+    resetGuideRewrite(path);
+    if (rewrite) rewrite.disabled = false;
+    placeGenerateButtons();
+    syncGuideEmptyNote();
+    for (const field of guideRowsNamed(kind, path)) paintGuideEmpty(field.closest(".guide-row"), !!data.empty);
+    area.focus();
+  } catch (error) {
+    if (load !== guideLoad || !dialog.open) return;
+    document.querySelector("#guide-dialog-path").textContent = name;
+    setGuideDialogError(error.message);
+  }
+}
+
+async function saveGuideFile() {
+  const dialog = document.querySelector("#guide-dialog");
+  if (!dialog || dialog.dataset.ready !== "1") return;
+  const kind = dialog.dataset.kind;
+  const path = dialog.dataset.path;
+  const existed = dialog.dataset.exists === "1";
+  const content = document.querySelector("#guide-content").value;
+  const button = document.querySelector("#guide-save");
+  button.disabled = true;
+  setGuideDialogError("");
+  try {
+    const data = await api("/api/repos/" + encodeURIComponent(kind) + "/guide", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, content }),
+    });
+    for (const field of guideRowsNamed(kind, data.path || path)) {
+      paintGuideEmpty(field.closest(".guide-row"), !!data.empty);
+    }
+    dialog.close();
+    banner((existed ? "Saved " : "Created ") + (data.path || path) + ".");
+  } catch (error) {
+    setGuideDialogError(error.message);
+    button.disabled = false;
+  }
 }
 
 function paintServiceGuides(section, repo) {
@@ -4043,6 +4404,8 @@ function showTab(name) {
   if (enterTemplates) loadTemplates();
   if (name === "workflow") requestAnimationFrame(() => layoutWorkflow(pageWorkflow));
   if (enterWorkflow) refreshWorkflow();
+  if (name !== "tasks") state.documentExpanded = false;
+  syncDocumentExpanded();
 }
 
 let usageLoad = 0;
@@ -4261,6 +4624,14 @@ function renderTemplates(list) {
     const talk = el("button", "", "How agents talk");
     talk.type = "button";
     talk.dataset.templateTalk = template.id;
+    actions.append(talk);
+    if (template.active) {
+      const update = el("button", "", "Update local");
+      update.type = "button";
+      update.dataset.overwriteTemplate = template.id;
+      update.title = "Replace local agent files and repository settings with this template.";
+      actions.append(update);
+    }
     const use = el("button", "primary", "Use template");
     use.type = "button";
     use.dataset.useTemplate = template.id;
@@ -4268,11 +4639,54 @@ function renderTemplates(list) {
       use.disabled = true;
       use.title = "This template is already in use.";
     }
-    actions.append(talk, use);
+    actions.append(use);
     card.append(actions);
     cards.append(card);
   }
   panel.append(cards);
+}
+
+function openTemplateOverwrite(id) {
+  const template = (state.templateList || []).find((item) => item.id === id);
+  if (!template) return;
+  const dialog = document.querySelector("#template-overwrite-dialog");
+  dialog.dataset.id = id;
+  document.querySelector("#template-overwrite-text").textContent =
+    "This writes " +
+    template.name +
+    " over the agent files on this computer, and sets each repository's index and guide files back to the template. Local edits to those agent files, indexes, and guide files are replaced. Folders, services, and saved tokens stay.";
+  const list = document.querySelector("#template-overwrite-list");
+  list.replaceChildren();
+  const agents = (template.agents || []).map((agent) => agent.title || agent.id).filter(Boolean);
+  const repos = (template.repos || []).map((repo) => repo.title || repo.kind).filter(Boolean);
+  if (agents.length) list.append(el("li", "", "Agents: " + agents.join(", ")));
+  if (repos.length) list.append(el("li", "", "Repositories: " + repos.join(", ")));
+  const error = document.querySelector("#template-overwrite-error");
+  error.hidden = true;
+  document.querySelector("#template-overwrite-confirm").disabled = false;
+  dialog.showModal();
+}
+
+async function confirmTemplateOverwrite() {
+  const dialog = document.querySelector("#template-overwrite-dialog");
+  const error = document.querySelector("#template-overwrite-error");
+  const id = dialog.dataset.id || "";
+  const template = (state.templateList || []).find((item) => item.id === id);
+  error.hidden = true;
+  const button = document.querySelector("#template-overwrite-confirm");
+  button.disabled = true;
+  try {
+    const data = await api("/api/templates/" + encodeURIComponent(id) + "/overwrite", { method: "POST" });
+    dialog.close();
+    render(data);
+    showTab("templates");
+    banner("Updated local agents and repositories from " + ((template && template.name) || "the template") + ".");
+  } catch (err) {
+    error.hidden = false;
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function openTemplateTalk(id) {
@@ -4718,6 +5132,8 @@ function collect() {
     orchestrator: document.querySelector("#orchestrator").value,
     generateTool: document.querySelector("#generate-tool").value,
     generateModel: document.querySelector("#generate-model").value,
+    inputTool: document.querySelector("#input-tool").value,
+    inputModel: document.querySelector("#input-model").value,
     repos: state.data.repos.map((repo) => {
       const found = repoServiceNames(repo.kind, false);
       if (!found) {
@@ -4743,6 +5159,8 @@ function collect() {
     if (atlassian) body.atlassian = atlassian;
     const tools = collectTools();
     if (tools) body.tools = tools;
+    const plugins = collectPlugins();
+    if (plugins) body.plugins = plugins;
   }
   return body;
 }
@@ -7577,7 +7995,7 @@ function promptItemRow(kind, item) {
   row.append(bar);
   const body = el("div", "prompt-item-fields");
   body.append(promptItemLine("Name", "name", item.name));
-  body.append(promptItemText("Description", item.description, 3, "description"));
+  body.append(promptItemText("Description", item.description, kind === "input" ? 6 : 3, "description"));
   if (kind === "input") {
     const fallback = promptItemLine("Default value", "default", item.defaultValue);
     fallback.dataset.promptDefault = "true";
@@ -8597,6 +9015,18 @@ async function deleteAgent(id) {
   banner("Deleted " + (agent.title || agent.name || id) + ".");
 }
 
+document.addEventListener("paste", (event) => {
+  const area = event.target.closest && event.target.closest("#task-dialog [data-task-follow] textarea");
+  if (!area) return;
+  const files = clipboardImages(event.clipboardData);
+  if (!files.length) return;
+  event.preventDefault();
+  const text = event.clipboardData.getData("text/plain");
+  if (text) insertAtCaret(area, text);
+  const follow = area.closest("[data-task-follow]");
+  addTaskPasteImages(follow, files).catch((error) => taskError(error.message));
+});
+
 document.body.addEventListener("click", (event) => {
   const reveal = event.target.closest("[data-secret-toggle]");
   if (reveal) {
@@ -8643,6 +9073,11 @@ document.body.addEventListener("click", (event) => {
     }
     const target = document.querySelector("#talk-agent-" + CSS.escape(id));
     if (target) target.scrollIntoView({ block: "start" });
+    return;
+  }
+  const overwriteTemplate = event.target.closest("[data-overwrite-template]");
+  if (overwriteTemplate) {
+    openTemplateOverwrite(overwriteTemplate.dataset.overwriteTemplate);
     return;
   }
   const useTemplate = event.target.closest("[data-use-template]");
@@ -8708,6 +9143,13 @@ document.body.addEventListener("click", (event) => {
   if (toolToggle) {
     const on = toolToggle.getAttribute("aria-pressed") !== "true";
     toolToggle.setAttribute("aria-pressed", on ? "true" : "false");
+    syncSave();
+    return;
+  }
+  const pluginToggle = event.target.closest("[data-plugin-toggle]");
+  if (pluginToggle) {
+    const on = pluginToggle.getAttribute("aria-pressed") !== "true";
+    pluginToggle.setAttribute("aria-pressed", on ? "true" : "false");
     syncSave();
     return;
   }
@@ -8785,6 +9227,20 @@ document.body.addEventListener("click", (event) => {
     approveTaskAgent(taskApprove.dataset.taskApprove, taskApprove);
     return;
   }
+  const taskImageRemove = event.target.closest("[data-task-image-remove]");
+  if (taskImageRemove) {
+    event.preventDefault();
+    const follow = taskImageRemove.closest("[data-task-follow]");
+    const images = follow && taskPasteImages.get(follow);
+    const index = Number(taskImageRemove.dataset.taskImageRemove);
+    if (images && images[index]) {
+      URL.revokeObjectURL(images[index].preview);
+      images.splice(index, 1);
+      taskPasteImages.set(follow, images);
+      paintTaskPasteImages(follow);
+    }
+    return;
+  }
   const taskSend = event.target.closest("[data-task-send]");
   if (taskSend) {
     event.preventDefault();
@@ -8816,6 +9272,7 @@ document.body.addEventListener("click", (event) => {
       for (const peer of taskReach(id)) manual.delete(peer);
     }
     syncTaskForced();
+    syncTaskInputReview();
     return;
   }
   const agentSwitch = event.target.closest(".agent-switch");
@@ -8971,6 +9428,11 @@ document.body.addEventListener("click", (event) => {
     syncSave();
     return;
   }
+  const openGuide = event.target.closest("[data-open-guide]");
+  if (openGuide) {
+    openGuideFile(openGuide);
+    return;
+  }
   const addGuide = event.target.closest("[data-add-guide]");
   if (addGuide) {
     const service = addGuide.dataset.guideService || "";
@@ -9047,7 +9509,11 @@ document.body.addEventListener("input", (event) => {
   }
   if (event.target.closest("#settings-fields")) clearFieldValidation(event.target);
   if (event.target.id === "team-path" || event.target.id === "team-user") syncTeamName();
-  if (event.target.dataset && event.target.dataset.guideName) syncSave();
+  if (event.target.dataset && event.target.dataset.guideName) {
+    syncSave();
+    const row = event.target.closest(".guide-row");
+    if (row) queueGuideStatus(row);
+  }
   if (event.target.id === "workspace-id" || event.target.id === "team-path" || event.target.id === "team-user") syncSave();
   if (event.target.id && event.target.id.startsWith("mcp-")) syncSave();
   if (event.target.id === "team-path") {
@@ -9124,6 +9590,13 @@ document.body.addEventListener("change", (event) => {
     return;
   }
   if (event.target.id === "generate-model") syncSave();
+  if (event.target.id === "input-tool") {
+    const modelSelect = document.querySelector("#input-model");
+    modelSelect.dataset.previousModel = modelSelect.value;
+    refreshModels(modelSelect, event.target.value).then(() => syncSave());
+    return;
+  }
+  if (event.target.id === "input-model") syncSave();
   if (event.target.id === "agent-tool") {
     const modelSelect = document.querySelector("#agent-model");
     modelSelect.dataset.previousModel = modelSelect.value;
@@ -9321,6 +9794,12 @@ document.querySelector("#repo-delete-form").addEventListener("submit", (event) =
   confirmDeleteRepo();
 });
 
+document.querySelector("#template-overwrite-form").addEventListener("submit", (event) => {
+  if (event.submitter && event.submitter.value === "cancel") return;
+  event.preventDefault();
+  confirmTemplateOverwrite();
+});
+
 document.querySelector("#launch-go").addEventListener("click", launch);
 document.querySelector("#prompt-toggle").addEventListener("click", () => {
   const view = document.querySelector("#launch-prompt");
@@ -9336,6 +9815,26 @@ document.querySelector("#prompt-open").addEventListener("click", () => {
 });
 document.querySelector("#template-talk-close").addEventListener("click", () => {
   document.querySelector("#template-talk-dialog").close();
+});
+
+document.querySelector("#guide-preview").addEventListener("click", () => {
+  const on = document.querySelector("#guide-preview").getAttribute("aria-pressed") !== "true";
+  setGuidePreview(on);
+});
+
+document.querySelector("#guide-content").addEventListener("input", () => {
+  const area = document.querySelector("#guide-content");
+  syncGuideEmptyNote();
+  placeGenerateButtons();
+  resetGenerateUndo(area);
+  if (document.querySelector("#guide-preview").getAttribute("aria-pressed") === "true") {
+    document.querySelector("#guide-preview-body").innerHTML = renderMarkdown(area.value);
+  }
+});
+document.querySelector("#guide-dialog").addEventListener("close", stopGuideRewrite);
+
+document.querySelector("#guide-save").addEventListener("click", () => {
+  saveGuideFile();
 });
 
 document.querySelector("#prompt-reader-close").addEventListener("click", () => {
@@ -9443,14 +9942,24 @@ document.querySelector("#task-dialog").addEventListener("cancel", (event) => {
   document.querySelector("#task-group-toggle").focus();
 });
 document.querySelector("#task-dialog").addEventListener("input", (event) => {
+  if (event.target.matches("[data-task-input-value]")) {
+    rememberTaskInputValue(event.target);
+    placeGenerateButtons();
+    resetGenerateUndo(event.target);
+    return;
+  }
   if (event.target.closest(".compose textarea")) placeGenerateButtons();
   resetGenerateUndo(event.target);
   syncTaskLaunchPreview(event.target);
+  if (event.target.id === "task-name" || event.target.id === "task-description") syncTaskInputReview();
 });
 document.querySelector("#task-dialog").addEventListener("change", (event) => {
   syncTaskLaunchPreview(event.target);
 });
-document.querySelector("#task-dialog").addEventListener("close", stopGenerateRuns);
+document.querySelector("#task-dialog").addEventListener("close", () => {
+  stopGenerateRuns();
+  stopTaskInputFill();
+});
 document.querySelector("#launch-repo").addEventListener("change", () => {
   showWorktree();
   if (!document.querySelector("#launch-prompt").hidden) showPrompt();
@@ -9491,6 +10000,8 @@ let taskSuppressClick = false;
 let taskDragging = false;
 let taskSyncTimer = 0;
 let taskSyncGeneration = 0;
+const taskSetups = new Map();
+let taskSetupId = "";
 
 function taskLogText(run) {
   const text = String((run && run.log) || "").trim();
@@ -9715,10 +10226,114 @@ function taskAnswerText(agentId) {
   return area ? area.value : "";
 }
 
+const TASK_IMAGE_LIMIT = 6;
+const TASK_IMAGE_BYTES = 4 * 1024 * 1024;
+const taskPasteImages = new WeakMap();
+
+function taskImageType(type) {
+  const kind = String(type || "").toLowerCase();
+  if (kind === "image/jpg") return "image/jpeg";
+  return ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(kind) ? kind : "";
+}
+
+function clipboardImages(data) {
+  if (!data) return [];
+  const fromItems = [];
+  for (const item of data.items || []) {
+    if (item.kind === "file" && taskImageType(item.type)) {
+      const file = item.getAsFile();
+      if (file) fromItems.push(file);
+    }
+  }
+  if (fromItems.length) return fromItems;
+  return [...(data.files || [])].filter((file) => taskImageType(file.type));
+}
+
+function taskFollowOf(agentId) {
+  return document.querySelector(`#task-dialog [data-task-follow="${CSS.escape(agentId)}"]`);
+}
+
+function taskPasteList(agentId) {
+  const follow = taskFollowOf(agentId);
+  return (follow && taskPasteImages.get(follow)) || [];
+}
+
+function paintTaskPasteImages(follow) {
+  const images = taskPasteImages.get(follow) || [];
+  let row = follow.querySelector(".task-paste-images");
+  if (!images.length) {
+    if (row) row.remove();
+    return;
+  }
+  if (!row) {
+    row = el("div", "task-paste-images");
+    const box = follow.querySelector(".task-comment, .task-ask") || follow;
+    const actions = box.querySelector(".task-box-actions");
+    if (actions) box.insertBefore(row, actions);
+    else box.append(row);
+  }
+  row.replaceChildren(...images.map((image, index) => {
+    const item = el("div", "task-paste-image");
+    const img = el("img");
+    img.src = image.preview;
+    img.alt = "";
+    const remove = el("button", "", "\u00d7");
+    remove.type = "button";
+    remove.dataset.taskImageRemove = String(index);
+    remove.setAttribute("aria-label", "Remove image");
+    item.append(img, remove);
+    return item;
+  }));
+}
+
+function readTaskImage(file) {
+  const mediaType = taskImageType(file.type);
+  if (!mediaType) return Promise.reject(new Error("Paste a PNG, JPEG, GIF, or WebP image."));
+  if (file.size > TASK_IMAGE_BYTES) return Promise.reject(new Error("Each image must be 4 MB or smaller."));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result || "");
+      const comma = url.indexOf(",");
+      resolve({
+        mediaType,
+        data: comma >= 0 ? url.slice(comma + 1) : "",
+        preview: URL.createObjectURL(file),
+      });
+    };
+    reader.onerror = () => reject(new Error("That image could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function addTaskPasteImages(follow, files) {
+  const current = taskPasteImages.get(follow) || [];
+  const room = TASK_IMAGE_LIMIT - current.length;
+  if (room <= 0) throw new Error("Paste up to " + TASK_IMAGE_LIMIT + " images.");
+  const next = files.slice(0, room);
+  if (next.length < files.length) taskError("Paste up to " + TASK_IMAGE_LIMIT + " images.");
+  const images = [];
+  try {
+    for (const file of next) images.push(await readTaskImage(file));
+  } catch (error) {
+    for (const image of images) URL.revokeObjectURL(image.preview);
+    throw error;
+  }
+  taskPasteImages.set(follow, current.concat(images));
+  paintTaskPasteImages(follow);
+}
+
+function insertAtCaret(area, text) {
+  const start = area.selectionStart == null ? area.value.length : area.selectionStart;
+  const end = area.selectionEnd == null ? area.value.length : area.selectionEnd;
+  area.setRangeText(text, start, end, "end");
+}
+
 async function sendTaskAgent(agentId, text, button, choosing) {
+  const images = taskPasteList(agentId);
   const value = String(text || "").trim();
-  if (!value) {
-    const host = document.querySelector(`#task-dialog [data-task-follow="${CSS.escape(agentId)}"]`);
+  if (!value && !images.length) {
+    const host = taskFollowOf(agentId);
     const questions = host && host.querySelector("[data-task-question]");
     const other = host && host.querySelector("[data-task-other]:checked");
     const radios = host && host.querySelector('input[type="radio"]');
@@ -9732,7 +10347,10 @@ async function sendTaskAgent(agentId, text, button, choosing) {
     const data = await api("/api/tasks/" + state.taskId + "/agents/" + encodeURIComponent(agentId) + "/reply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: value }),
+      body: JSON.stringify({
+        text: value,
+        images: images.map((image) => ({ mediaType: image.mediaType, data: image.data })),
+      }),
     });
     rememberTask(data.task);
     paintTaskLogs(data.task);
@@ -9988,10 +10606,162 @@ function epicBlock(epic) {
   ].join("\n");
 }
 
-function taskSendNote(epic, include) {
-  let note = taskNote();
+function taskSendNote(epic, include, agentId) {
+  let note = taskNoteWithInputs(agentId);
   if (include && epic && epic.key) note = note.replace(/\s+$/, "") + "\n\n" + epicBlock(epic);
   return note;
+}
+
+function taskNoteWithInputs(agentId) {
+  const note = taskNote();
+  const extra = taskAgentInputNote(agentId);
+  if (!extra) return note;
+  return note.replace(/\s+$/, "") + "\n\n" + extra;
+}
+
+function taskAgentInputNote(agentId) {
+  const group = taskInputGroups().find((item) => item.agentId === agentId);
+  if (!group) return "";
+  const lines = (group.inputs || []).map((item) => {
+    const name = String(item.name || "").trim();
+    const value = String(item.value || "").trim();
+    if (!name || !value) return "";
+    return name + ": " + value;
+  }).filter(Boolean);
+  if (!lines.length) return "";
+  return "Inputs:\n" + lines.join("\n");
+}
+
+function taskInputGroups() {
+  if (taskInputReviewCurrent()) return state.taskInputReview.agents;
+  const task = state.taskId ? taskById(state.taskId) : null;
+  const description = document.querySelector("#task-description");
+  if (!task || !description || (task.description || "").trim() !== description.value.trim()) return [];
+  return task.inputs || [];
+}
+
+function taskInputAgents() {
+  return taskSendAgents().map((agent) => ({
+    agent,
+    inputs: (agent.inputs || []).filter((item) => String(item.name || "").trim()),
+  })).filter((item) => item.inputs.length);
+}
+
+function taskInputAgentKey() {
+  const task = state.taskId ? taskById(state.taskId) : null;
+  if (task && task.started) {
+    return (task.agents || []).map((item) => item.agentId).filter(Boolean).join("\n");
+  }
+  return taskInputAgents().map((item) => item.agent.id).join("\n");
+}
+
+function taskInputReviewCurrent() {
+  const review = state.taskInputReview;
+  if (!review) return false;
+  const name = document.querySelector("#task-name").value.trim();
+  const description = document.querySelector("#task-description").value.trim();
+  return review.name === name && review.description === description && review.agentKey === taskInputAgentKey();
+}
+
+function taskCreating() {
+  return !state.taskId;
+}
+
+function taskStarted() {
+  const task = state.taskId ? taskById(state.taskId) : null;
+  return !!(task && task.started);
+}
+
+function savedTaskInputGroups(task) {
+  if (!task) return [];
+  const saved = new Map((task.inputs || []).map((group) => [group.agentId, group]));
+  const out = [];
+  for (const item of task.agents || []) {
+    const id = item.agentId;
+    if (!id) continue;
+    const agent = agentById(id) || { id, title: id, inputs: [] };
+    const defs = (agent.inputs || []).filter((input) => String(input.name || "").trim());
+    const stored = saved.get(id);
+    const storedInputs = (stored && stored.inputs) || [];
+    if (!defs.length && !storedInputs.length) continue;
+    const values = new Map(storedInputs.map((input) => [String(input.name || "").trim(), input.value || ""]));
+    const source = defs.length ? defs : storedInputs;
+    out.push({
+      agentId: id,
+      title: agent.title || agent.name || id,
+      inputs: source.map((input) => {
+        const name = String(input.name || "").trim();
+        return {
+          name,
+          detail: input.detail || "",
+          default: input.default || "",
+          value: values.has(name) ? values.get(name) : (input.value || ""),
+        };
+      }).filter((input) => input.name),
+    });
+  }
+  return out.filter((group) => group.inputs.length);
+}
+
+function loadSavedTaskInputs(task) {
+  const agents = savedTaskInputGroups(task);
+  if (!agents.length) {
+    state.taskInputReview = null;
+    return;
+  }
+  state.taskInputReview = {
+    name: (task.name || "").trim(),
+    description: (task.description || "").trim(),
+    agentKey: taskInputAgentKey(),
+    agents,
+    locked: !!task.started,
+  };
+}
+
+function paintTaskDialogChrome() {
+  const creating = taskCreating();
+  const started = taskStarted();
+  const step = creating ? (state.taskStep || 1) : 1;
+  const steps = document.querySelector("#task-steps");
+  const setup = document.querySelector("#task-step-setup");
+  const agents = document.querySelector("#task-agents");
+  const back = document.querySelector("#task-back");
+  const save = document.querySelector("#task-save");
+  const go = document.querySelector("#task-go");
+  const lead = document.querySelector("#task-lead");
+  if (steps) {
+    steps.hidden = !creating;
+    for (const item of steps.querySelectorAll("[data-task-step]")) {
+      item.classList.toggle("is-current", Number(item.dataset.taskStep) === step);
+    }
+  }
+  if (setup) setup.hidden = creating && step === 2;
+  if (agents) agents.hidden = creating && step === 2;
+  if (back) back.hidden = !(creating && step === 2);
+  if (save) {
+    save.hidden = started;
+    save.textContent = creating && step === 1 ? "Next step" : "Save";
+    save.classList.toggle("primary", creating && step === 1);
+  }
+  if (go) go.hidden = started || (creating && step === 1);
+  if (lead && creating) {
+    lead.textContent = step === 2
+      ? "Step 2: review the inputs for each agent. AI filled them from the task name and description. Edit them, then Save or Start."
+      : "Step 1: enter the name and description, then turn on the agents for this task. Next step fills each agent's inputs so you can review them.";
+  } else if (lead && !started) {
+    lead.textContent = "Review the saved inputs for each agent. You can edit them until this task starts. Start sends the name, description, and inputs to the agents that are on.";
+  }
+}
+
+function taskInputsPayload() {
+  const groups = taskInputGroups();
+  return groups.map((group) => ({
+    agentId: group.agentId,
+    inputs: (group.inputs || []).map((item) => ({
+      name: String(item.name || "").trim(),
+      value: String(item.value || "").trim(),
+    })).filter((item) => item.name && item.value),
+  })).filter((group) => group.inputs.length);
 }
 
 function orcaEpicReason(epic, jira, include) {
@@ -10242,7 +11012,7 @@ function paintOrcaSend() {
     const area = el("textarea");
     area.rows = 8;
     area.dataset.taskSendNote = agent.id;
-    area.value = taskSendNote(epic, include);
+    area.value = taskSendNote(epic, include, agent.id);
     area.setAttribute("aria-labelledby", label.id);
     compose.append(area, generateButton("prompt", agent.title || agent.id));
     field.append(label, compose);
@@ -10254,6 +11024,13 @@ function paintOrcaSend() {
 function renderTasks() {
   const panel = document.querySelector("#panel-tasks");
   if (!panel || !state.data) return;
+  if (state.taskView !== "documents") state.documentExpanded = false;
+  syncDocumentExpanded();
+  if (state.taskView === "documents") {
+    renderDocuments(panel);
+    return;
+  }
+  panel.dataset.documentsLive = "";
   const range = doneRange();
   const tasks = state.data.tasks || [];
   const query = state.taskQuery.trim().replace(/^#/, "").toLowerCase();
@@ -10311,7 +11088,7 @@ function taskViewTabs() {
   const nav = el("div", "task-tabs");
   nav.setAttribute("role", "tablist");
   nav.setAttribute("aria-label", "Tasks");
-  nav.append(taskViewTab("board", "Board"), taskViewTab("groups", "Group"));
+  nav.append(taskViewTab("board", "Board"), taskViewTab("groups", "Group"), taskViewTab("documents", "Documents"));
   return nav;
 }
 
@@ -10322,6 +11099,480 @@ function taskViewTab(id, label) {
   button.setAttribute("role", "tab");
   button.setAttribute("aria-selected", state.taskView === id ? "true" : "false");
   return button;
+}
+
+function documentRepos() {
+  const repos = ((state.data && state.data.repos) || []).slice();
+  repos.sort((a, b) => {
+    const left = repoKinds.indexOf(a.kind);
+    const right = repoKinds.indexOf(b.kind);
+    return (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
+  });
+  return repos;
+}
+
+function documentOrigin() {
+  const saved = String((state.data && state.data.listenUrl) || "").replace(/\/$/, "");
+  if (saved) return saved;
+  if (window.__TAURI__) return "";
+  return window.location.origin;
+}
+
+function documentFileUrl(repo, path) {
+  const origin = documentOrigin();
+  if (!origin) return "";
+  const encoded = String(path || "").split("/").map((part) => encodeURIComponent(part)).join("/");
+  return origin + "/documents/" + encodeURIComponent(repo) + "/" + encoded;
+}
+
+function renderDocuments(panel) {
+  if (panel.dataset.documentsLive !== "1") {
+    panel.replaceChildren();
+    panel.dataset.documentsLive = "1";
+    panel.append(taskViewTabs(), documentShell());
+  }
+  syncDocumentSelect();
+  paintDocumentTree();
+  paintDocumentView();
+  ensureDocumentTree();
+}
+
+function documentShell() {
+  const root = el("div", "documents");
+  const bar = el("div", "documents-bar");
+  const label = el("label", "", "Repository");
+  label.htmlFor = "document-repo";
+  const select = el("select");
+  select.id = "document-repo";
+  const save = el("button", "primary", "Save");
+  save.type = "button";
+  save.id = "document-repo-save";
+  save.disabled = true;
+  bar.append(label, select, save);
+  const body = el("div", "documents-body");
+  const tree = el("aside", "documents-tree");
+  tree.setAttribute("aria-label", "HTML files");
+  tree.append(documentTreeFind(), el("div", "documents-tree-list"));
+  body.append(tree, el("div", "documents-view"));
+  root.append(bar, body);
+  return root;
+}
+
+function syncDocumentSelect() {
+  const select = document.querySelector("#document-repo");
+  if (!select || document.activeElement === select) {
+    syncDocumentSave();
+    return;
+  }
+  const repos = documentRepos();
+  const signature = repos.map((repo) => repo.kind + "\n" + repoTitle(repo.kind)).join("\n");
+  const selected = repos.some((repo) => repo.kind === state.documentRepoChoice) ? state.documentRepoChoice : "";
+  if (select.dataset.repos === signature && select.value === selected) {
+    syncDocumentSave();
+    return;
+  }
+  select.dataset.repos = signature;
+  select.replaceChildren();
+  const placeholder = el("option", "", "Choose a repository");
+  placeholder.value = "";
+  select.append(placeholder);
+  for (const repo of repos) {
+    const option = el("option", "", repoTitle(repo.kind));
+    option.value = repo.kind;
+    select.append(option);
+  }
+  select.value = selected;
+  syncDocumentSave();
+}
+
+function syncDocumentSave() {
+  const button = document.querySelector("#document-repo-save");
+  const select = document.querySelector("#document-repo");
+  if (!button || !select) return;
+  button.disabled = select.value === state.documentRepo;
+}
+
+function saveDocumentRepo() {
+  const select = document.querySelector("#document-repo");
+  if (!select || select.value === state.documentRepo) return;
+  chooseDocumentRepo(select.value);
+}
+
+function ensureDocumentTree() {
+  const repo = state.documentRepo;
+  if (!repo || state.documentLoading) return;
+  if (state.documentTreeFor === repo && (state.documentTree || state.documentError)) return;
+  loadDocumentTree(repo);
+}
+
+async function loadDocumentTree(repo) {
+  const token = ++state.documentToken;
+  state.documentLoading = true;
+  state.documentError = "";
+  state.documentTree = null;
+  state.documentTreeFor = repo;
+  paintDocumentTree();
+  try {
+    const data = await api("/api/documents?repo=" + encodeURIComponent(repo));
+    if (token !== state.documentToken || state.documentRepo !== repo) return;
+    state.documentTree = data.entries || [];
+    state.documentLoading = false;
+  } catch (error) {
+    if (token !== state.documentToken || state.documentRepo !== repo) return;
+    state.documentTree = [];
+    state.documentError = error.message || "The folder could not be read.";
+    state.documentLoading = false;
+  }
+  paintDocumentTree();
+}
+
+function chooseDocumentRepo(kind) {
+  state.documentRepo = kind;
+  state.documentRepoChoice = kind;
+  state.documentPath = "";
+  state.documentQuery = "";
+  cancelDocumentFind();
+  state.documentTreeQuery = "";
+  state.documentFindCount = 0;
+  state.documentFindIndex = 0;
+  state.documentCollapsed = {};
+  state.documentTree = null;
+  state.documentTreeFor = "";
+  state.documentError = "";
+  state.documentLoading = false;
+  state.documentToken += 1;
+  try {
+    localStorage.setItem("kiki-document-repo", kind);
+  } catch (error) {}
+  const panel = document.querySelector("#panel-tasks");
+  if (panel && state.taskView === "documents") renderDocuments(panel);
+  paintDocumentRepoLabels();
+}
+
+function toggleDocumentDir(path) {
+  if (state.documentCollapsed[path]) delete state.documentCollapsed[path];
+  else state.documentCollapsed[path] = true;
+  paintDocumentTree();
+}
+
+function openDocumentFile(path) {
+  if (state.documentPath !== path) {
+    state.documentQuery = "";
+    state.documentFindCount = 0;
+    state.documentFindIndex = 0;
+    cancelDocumentFind();
+  }
+  state.documentPath = path;
+  paintDocumentTree();
+  paintDocumentView();
+}
+
+function documentTreeFind() {
+  const wrap = el("div", "documents-tree-find");
+  const input = el("input");
+  input.type = "search";
+  input.id = "document-tree-find";
+  input.placeholder = "Search files and folders";
+  input.setAttribute("aria-label", "Search files and folders");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = state.documentTreeQuery;
+  wrap.append(input);
+  return wrap;
+}
+
+function documentFolderQuery() {
+  return state.documentTreeQuery.trim().toLowerCase();
+}
+
+function folderNameMatches(name, query) {
+  return !!query && String(name || "").toLowerCase().includes(query);
+}
+
+function folderBranchMatches(entry, query) {
+  if (!entry) return false;
+  if (folderNameMatches(entry.name, query)) return true;
+  if (!entry.dir) return false;
+  return (entry.children || []).some((child) => folderBranchMatches(child, query));
+}
+
+function syncDocumentTreeFind() {
+  const input = document.querySelector("#document-tree-find");
+  if (!input) return;
+  input.disabled = !state.documentRepo;
+  if (document.activeElement !== input && input.value !== state.documentTreeQuery) input.value = state.documentTreeQuery;
+}
+
+function paintDocumentTree() {
+  const list = document.querySelector("#panel-tasks .documents-tree-list");
+  if (!list) return;
+  const query = documentFolderQuery();
+  const top = list.dataset.query === query ? list.scrollTop : 0;
+  list.dataset.query = query;
+  list.replaceChildren(documentTreeBody());
+  list.scrollTop = top;
+  syncDocumentTreeFind();
+}
+
+function documentTreeBody() {
+  if (!state.documentRepo) return el("p", "hint", "Choose a repository to read its HTML files.");
+  if (state.documentLoading) return el("p", "hint", "Reading the folder…");
+  if (state.documentError) return el("p", "hint", state.documentError);
+  const entries = state.documentTree || [];
+  if (!entries.length) return el("p", "hint", "No HTML files in this folder.");
+  const nodes = documentNodes(entries, 0, false);
+  if (documentFolderQuery() && !nodes.querySelector(".documents-dir, .documents-file")) return el("p", "hint", "No files or folders match.");
+  return nodes;
+}
+
+function documentNodes(entries, depth, ancestorMatch) {
+  const query = documentFolderQuery();
+  const list = el("div", "documents-nodes");
+  list.setAttribute("role", depth === 0 ? "tree" : "group");
+  for (const entry of entries) {
+    if (entry.dir) {
+      const selfMatch = folderNameMatches(entry.name, query);
+      const descendantMatch = !!query && (entry.children || []).some((child) => folderBranchMatches(child, query));
+      if (query && !ancestorMatch && !selfMatch && !descendantMatch) continue;
+      const open = query ? true : !state.documentCollapsed[entry.path];
+      const button = documentNode("documents-dir", entry.name, open ? "▾" : "▸", depth, query);
+      button.dataset.documentDir = entry.path;
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+      list.append(button);
+      if (open) list.append(documentNodes(entry.children || [], depth + 1, ancestorMatch || selfMatch));
+    } else {
+      const selfMatch = folderNameMatches(entry.name, query);
+      if (query && !ancestorMatch && !selfMatch) continue;
+      const button = documentNode("documents-file", entry.name, "", depth, query);
+      button.dataset.documentFile = entry.path;
+      if (state.documentPath === entry.path) button.setAttribute("aria-current", "true");
+      list.append(button);
+    }
+  }
+  return list;
+}
+
+function documentNode(className, name, mark, depth, query) {
+  const button = el("button", className);
+  button.type = "button";
+  button.style.paddingLeft = (0.4 + depth * 0.9) + "rem";
+  button.setAttribute("role", "treeitem");
+  const icon = el("span", "documents-mark", mark);
+  icon.setAttribute("aria-hidden", "true");
+  const label = el("span", "documents-name");
+  for (const part of documentNameParts(name, query)) label.append(part);
+  button.append(icon, label);
+  return button;
+}
+
+function documentNameParts(name, query) {
+  const text = String(name || "");
+  if (!query) return [document.createTextNode(text)];
+  const folded = text.toLowerCase();
+  const parts = [];
+  let from = 0;
+  while (from < text.length) {
+    const at = folded.indexOf(query, from);
+    if (at < 0) {
+      parts.push(document.createTextNode(text.slice(from)));
+      break;
+    }
+    if (at > from) parts.push(document.createTextNode(text.slice(from, at)));
+    parts.push(el("span", "documents-hit", text.slice(at, at + query.length)));
+    from = at + query.length;
+  }
+  return parts;
+}
+
+function paintDocumentView() {
+  const view = document.querySelector("#panel-tasks .documents-view");
+  if (!view) return;
+  syncDocumentExpanded();
+  const url = state.documentRepo && state.documentPath ? documentFileUrl(state.documentRepo, state.documentPath) : "";
+  if (!url) {
+    const message = !state.documentRepo
+      ? "Choose a repository to read its HTML files."
+      : state.documentPath
+        ? "The page address is not ready yet."
+        : "Choose an HTML file.";
+    paintDocumentMessage(view, message);
+    return;
+  }
+  let stage = view.querySelector(".documents-stage");
+  const frame = stage && stage.querySelector("iframe");
+  if (!stage || !frame) {
+    view.replaceChildren(documentStage(url));
+    syncDocumentFindUi();
+    return;
+  }
+  if (frame.dataset.src !== url) {
+    state.documentQuery = "";
+    state.documentFindCount = 0;
+    state.documentFindIndex = 0;
+    cancelDocumentFind();
+    frame.replaceWith(documentFrame(url));
+  }
+  syncDocumentFindUi();
+}
+
+function paintDocumentMessage(view, text) {
+  const hint = view.querySelector(":scope > .hint");
+  const tools = view.querySelector(":scope > .documents-tools");
+  if (hint && hint.textContent === text && !!tools === state.documentExpanded && !view.querySelector(".documents-stage")) {
+    syncDocumentFindUi();
+    return;
+  }
+  view.replaceChildren();
+  if (state.documentExpanded) view.append(documentTools());
+  view.append(el("p", "hint", text));
+  syncDocumentFindUi();
+}
+
+function documentStage(url) {
+  const stage = el("div", "documents-stage");
+  stage.append(documentTools(), documentFrame(url));
+  return stage;
+}
+
+function documentTools() {
+  const bar = el("div", "documents-tools");
+  const input = el("input");
+  input.type = "search";
+  input.id = "document-find";
+  input.placeholder = "Search this page";
+  input.setAttribute("aria-label", "Search this page");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = state.documentQuery;
+  const count = el("span", "documents-find-count");
+  count.id = "document-find-count";
+  const prev = el("button", "", "Previous");
+  prev.type = "button";
+  prev.id = "document-find-prev";
+  prev.setAttribute("aria-label", "Previous match");
+  const next = el("button", "", "Next");
+  next.type = "button";
+  next.id = "document-find-next";
+  next.setAttribute("aria-label", "Next match");
+  const full = el("button", "", "Full window");
+  full.type = "button";
+  full.id = "document-full";
+  bar.append(input, count, prev, next, full);
+  return bar;
+}
+
+function documentFrame(url) {
+  const frame = document.createElement("iframe");
+  frame.className = "documents-frame";
+  frame.dataset.src = url;
+  frame.src = url;
+  frame.title = (state.documentPath || "").split("/").pop() || "Document";
+  frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads");
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.addEventListener("load", () => {
+    if (!frame.isConnected || frame.dataset.src !== url) return;
+    sendDocumentFind(state.documentQuery);
+  });
+  return frame;
+}
+
+function documentFrameEl() {
+  return document.querySelector("#panel-tasks .documents-frame");
+}
+
+function sendDocumentFind(query) {
+  const frame = documentFrameEl();
+  if (!frame || !frame.contentWindow) return;
+  const text = String(query || "");
+  frame.contentWindow.postMessage({
+    source: "kiki-find",
+    action: text.trim() ? "query" : "clear",
+    query: text,
+  }, "*");
+}
+
+let documentFindTimer = 0;
+
+function cancelDocumentFind() {
+  if (!documentFindTimer) return;
+  clearTimeout(documentFindTimer);
+  documentFindTimer = 0;
+}
+
+/** Waits until typing pauses, then searches the open HTML page. */
+function queueDocumentFind() {
+  cancelDocumentFind();
+  if (!String(state.documentQuery || "").trim()) {
+    state.documentFindCount = 0;
+    state.documentFindIndex = 0;
+    sendDocumentFind("");
+    syncDocumentFindUi();
+    return;
+  }
+  documentFindTimer = setTimeout(() => {
+    documentFindTimer = 0;
+    sendDocumentFind(state.documentQuery);
+  }, 500);
+}
+
+function stepDocumentFind(delta) {
+  const frame = documentFrameEl();
+  if (!frame || !frame.contentWindow || !state.documentFindCount) return;
+  frame.contentWindow.postMessage({ source: "kiki-find", action: "step", delta }, "*");
+}
+
+function syncDocumentFindUi() {
+  const input = document.querySelector("#document-find");
+  const frame = documentFrameEl();
+  if (input) {
+    input.disabled = !frame;
+    if (document.activeElement !== input && input.value !== state.documentQuery) input.value = state.documentQuery;
+  }
+  const count = document.querySelector("#document-find-count");
+  if (count) {
+    const query = state.documentQuery.trim();
+    if (!query) {
+      count.textContent = "";
+      count.hidden = true;
+    } else if (!state.documentFindCount) {
+      count.hidden = false;
+      count.textContent = "No matches";
+    } else {
+      count.hidden = false;
+      count.textContent = state.documentFindIndex + " of " + state.documentFindCount;
+    }
+  }
+  const off = !state.documentFindCount;
+  const prev = document.querySelector("#document-find-prev");
+  const next = document.querySelector("#document-find-next");
+  if (prev) prev.disabled = off;
+  if (next) next.disabled = off;
+  const full = document.querySelector("#document-full");
+  if (full) {
+    full.setAttribute("aria-pressed", state.documentExpanded ? "true" : "false");
+    full.textContent = state.documentExpanded ? "Exit full window" : "Full window";
+  }
+}
+
+function syncDocumentExpanded() {
+  const on = state.documentExpanded && state.tab === "tasks" && state.taskView === "documents";
+  document.documentElement.classList.toggle("documents-full", on);
+}
+
+function setDocumentExpanded(on) {
+  state.documentExpanded = !!on;
+  syncDocumentExpanded();
+  if (state.taskView === "documents") paintDocumentView();
+}
+
+function onDocumentFindMessage(event) {
+  const frame = documentFrameEl();
+  if (!frame || event.source !== frame.contentWindow) return;
+  const data = event.data || {};
+  if (data.source !== "kiki-find") return;
+  state.documentFindCount = Number(data.count) || 0;
+  state.documentFindIndex = Number(data.index) || 0;
+  syncDocumentFindUi();
 }
 
 function activeGroups() {
@@ -10536,17 +11787,32 @@ function taskCard(task) {
   heading.append(el("h3", "", task.name));
   card.append(heading);
   card.append(el("p", task.description ? "summary" : "hint", task.description || "No description."));
+  const setup = taskSetups.get(String(task.id));
   const ticket = taskTicketKey(task);
-  if (ticket) {
+  if (setup || ticket) {
     const foot = el("div", "task-card-foot");
-    const mark = el("span", "badge task-ticket", ticket);
-    mark.dataset.ticket = ticket;
-    mark.setAttribute("role", "link");
-    mark.setAttribute("aria-label", "Open " + ticket + " in Jira");
-    foot.append(mark);
+    if (setup) {
+      card.classList.add("is-setting-up");
+      card.setAttribute("aria-busy", "true");
+      foot.append(taskSetupStatus(setup));
+    }
+    if (ticket) {
+      const mark = el("span", "badge task-ticket", ticket);
+      mark.dataset.ticket = ticket;
+      mark.setAttribute("role", "link");
+      mark.setAttribute("aria-label", "Open " + ticket + " in Jira");
+      foot.append(mark);
+    }
     card.append(foot);
   }
   return card;
+}
+
+function taskSetupStatus(setup) {
+  const status = el("span", "task-setup-status");
+  status.append(el("span", "spinner"));
+  status.append(el("span", "task-setup-text", setup.stepLabel || "Setting up on Orca"));
+  return status;
 }
 
 function rememberTask(task) {
@@ -10573,6 +11839,7 @@ function taskFormBody() {
     description: document.querySelector("#task-description").value.trim(),
     column: task ? task.column : "todo",
     groupId: document.querySelector("#task-group").value,
+    inputs: taskInputsPayload(),
     agents: [...document.querySelectorAll("[data-task-agent][aria-pressed='true']")].map((button) => {
       const id = button.dataset.taskAgent;
       const task = state.taskId ? taskById(state.taskId) : null;
@@ -10582,28 +11849,44 @@ function taskFormBody() {
   };
 }
 
-async function saveTaskForm() {
+async function postTaskForm(signal) {
   const body = taskFormBody();
   if (!body.name) {
-    taskError("Enter a task name.");
-    return null;
+    const error = new Error("Enter a task name.");
+    error.taskForm = true;
+    throw error;
   }
   const creating = !state.taskId;
   const data = await api(creating ? "/api/tasks" : "/api/tasks/" + state.taskId, {
     method: creating ? "POST" : "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
-  rememberTask(data.task);
   state.taskId = data.task.id;
+  return data.task;
+}
+
+async function saveTaskForm() {
+  let task;
+  try {
+    task = await postTaskForm();
+  } catch (err) {
+    if (err && err.taskForm) {
+      taskError(err.message);
+      return null;
+    }
+    throw err;
+  }
+  rememberTask(task);
   document.querySelector("#task-delete").hidden = false;
-  document.querySelector("#task-dialog-title").textContent = data.task.name;
+  document.querySelector("#task-dialog-title").textContent = task.name;
   const idLine = document.querySelector("#task-id");
   idLine.hidden = false;
-  idLine.textContent = taskIdentity(data.task);
-  fillTaskGroups(data.task.groupId || "");
+  idLine.textContent = taskIdentity(task);
+  fillTaskGroups(task.groupId || "");
   syncTaskGroup();
-  return data.task;
+  return task;
 }
 
 function taskQuestionItem(agentId, question, index) {
@@ -10712,7 +11995,7 @@ function taskFollowup(agentId, run) {
       const area = el("textarea");
       area.dataset.taskAnswer = agentId;
       area.rows = 3;
-      area.placeholder = "Your answer";
+      area.placeholder = "Your answer. Paste an image to attach it.";
       ask.append(area);
     }
     ask.append(taskFollowFooter(taskFollowButton("Submit answer", "taskAskSubmit", agentId, true)));
@@ -10731,7 +12014,7 @@ function taskFollowup(agentId, run) {
     const area = el("textarea");
     area.dataset.taskComment = agentId;
     area.rows = 3;
-    area.placeholder = "Ask this agent to continue";
+    area.placeholder = "Ask this agent to continue. Paste an image to attach it.";
     comment.append(area);
     comment.append(taskFollowFooter(taskFollowButton("Send", "taskSend", agentId, false)));
     box.append(comment);
@@ -11004,9 +12287,11 @@ function renderStartedAgents(task) {
 }
 
 function openTask(id) {
+  stopTaskInputFill();
   setTaskDialogBusy(false);
   const task = id ? taskById(id) : null;
   state.taskId = task ? task.id : "";
+  state.taskStep = 1;
   const started = !!(task && task.started);
   document.querySelector("#task-dialog-title").textContent = task ? task.name : "New task";
   const idLine = document.querySelector("#task-id");
@@ -11080,13 +12365,14 @@ function openTask(id) {
   document.querySelector("#task-delete").hidden = !task;
   const go = document.querySelector("#task-go");
   const save = document.querySelector("#task-save");
-  go.hidden = started;
-  save.hidden = started;
   go.disabled = false;
   go.textContent = "Start on " + label;
   save.disabled = false;
   fillTaskGroups(task ? task.groupId : "");
   syncTaskGroup();
+  if (task) loadSavedTaskInputs(task);
+  paintTaskDialogChrome();
+  paintTaskInputReview();
   const dialog = document.querySelector("#task-dialog");
   dialog.showModal();
   placeGenerateButtons();
@@ -11107,7 +12393,7 @@ async function openTaskPrompt(id) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        note: taskNote(),
+        note: taskNoteWithInputs(id),
         repo: homeRepo(agent),
         agent: tool,
         model,
@@ -11130,14 +12416,312 @@ async function saveTask() {
   const button = document.querySelector("#task-save");
   button.disabled = true;
   try {
+    if (taskCreating() && (state.taskStep || 1) === 1) {
+      await nextTaskStep();
+      return;
+    }
+    const gate = await prepareTaskInputs();
+    if (gate !== "save") {
+      if (taskCreating()) {
+        state.taskStep = 2;
+        paintTaskDialogChrome();
+        paintTaskInputReview();
+      }
+      return;
+    }
     const task = await saveTaskForm();
     if (!task) return;
     document.querySelector("#task-dialog").close();
     banner("Saved " + task.name + ".");
   } catch (err) {
+    if (err && err.name === "AbortError") return;
     taskError(err.message);
   } finally {
     button.disabled = false;
+    const go = document.querySelector("#task-go");
+    if (go) go.disabled = false;
+  }
+}
+
+function taskInputReviewFromSpecs(specs, name, description) {
+  return {
+    name,
+    description,
+    agentKey: specs.map((item) => item.agent.id).join("\n"),
+    locked: false,
+    agents: specs.map((item) => ({
+      agentId: item.agent.id,
+      title: item.agent.title || item.agent.id,
+      inputs: (item.inputs || []).map((input) => ({
+        name: input.name || "",
+        detail: input.detail || "",
+        default: input.default || "",
+        value: String(input.default || "").trim(),
+      })),
+    })),
+  };
+}
+
+async function nextTaskStep() {
+  const name = document.querySelector("#task-name").value.trim();
+  const description = document.querySelector("#task-description").value.trim();
+  if (!name) {
+    taskError("Enter a task name.");
+    return;
+  }
+  if (!description) {
+    taskError("Describe this task.");
+    return;
+  }
+  const specs = taskInputAgents();
+  if (!specs.length) {
+    const chosen = document.querySelector("[data-task-agent][aria-pressed='true']");
+    taskError(chosen ? "The selected agents have no inputs." : "Turn on at least one agent.");
+    return;
+  }
+  if (!taskInputReviewCurrent()) {
+    try {
+      await fillTaskInputs(specs);
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      taskError(err.message);
+    }
+  }
+  if (!taskInputReviewCurrent()) {
+    state.taskInputReview = taskInputReviewFromSpecs(specs, name, description);
+  }
+  state.taskStep = 2;
+  paintTaskDialogChrome();
+  paintTaskInputReview();
+}
+
+function backTaskStep() {
+  if (!taskCreating() || (state.taskStep || 1) !== 2) return;
+  state.taskStep = 1;
+  paintTaskDialogChrome();
+  paintTaskInputReview();
+  const name = document.querySelector("#task-name");
+  if (name) name.focus();
+}
+
+let taskInputRun = null;
+
+function stopTaskInputFill() {
+  if (taskInputRun) taskInputRun.controller.abort();
+  taskInputRun = null;
+  state.taskInputReview = null;
+  setTaskInputBusy(false);
+  paintTaskInputReview();
+}
+
+function taskDescriptionCompose() {
+  const area = document.querySelector("#task-description");
+  return area ? area.closest(".compose") : null;
+}
+
+function setTaskInputBusy(on) {
+  const compose = taskDescriptionCompose();
+  const button = compose && compose.querySelector(".field-generate");
+  const area = document.querySelector("#task-description");
+  const busy = document.querySelector("#task-input-busy");
+  const started = !!(state.taskId && taskById(state.taskId) && taskById(state.taskId).started);
+  if (compose) compose.classList.toggle("ai-rewriting", on);
+  if (area) {
+    area.readOnly = on || started;
+    if (on) area.setAttribute("aria-busy", "true");
+    else area.removeAttribute("aria-busy");
+  }
+  if (button) {
+    button.disabled = on;
+    button.classList.toggle("busy", on);
+    if (!on) paintGenerateButton(button);
+  }
+  if (on) {
+    const go = document.querySelector("#task-go");
+    const save = document.querySelector("#task-save");
+    const back = document.querySelector("#task-back");
+    if (go) go.disabled = true;
+    if (save) save.disabled = true;
+    if (back) back.disabled = true;
+  } else {
+    const back = document.querySelector("#task-back");
+    if (back) back.disabled = false;
+  }
+  if (busy) busy.hidden = !on;
+}
+
+function taskInputReviewVisible() {
+  if (!taskInputReviewCurrent()) return false;
+  if (taskCreating() && (state.taskStep || 1) !== 2) return false;
+  return true;
+}
+
+function taskUpdateCombinesInputs() {
+  return !taskCreating() && !taskStarted();
+}
+
+function taskInputField(agent, input, locked) {
+  const field = el("div", "field");
+  const bar = el("div", "prompt-bar");
+  bar.append(el("span", "", input.name || "Input"));
+  bar.append(promptPreviewToggle());
+  field.append(bar);
+  const detail = String(input.detail || "").trim();
+  const fallback = String(input.default || "").trim();
+  if (detail || fallback) {
+    const hint = detail || "";
+    field.append(el("p", "hint", fallback ? (hint ? hint + " Default: " + fallback + "." : "Default: " + fallback + ".") : hint));
+  }
+  const area = el("textarea");
+  area.rows = 6;
+  area.value = input.value || "";
+  area.readOnly = locked;
+  area.dataset.taskInputValue = "1";
+  area.dataset.taskInputAgent = agent.agentId;
+  area.dataset.taskInputName = input.name || "";
+  area.setAttribute("aria-label", (agent.title || agent.agentId) + " " + (input.name || "input"));
+  const compose = el("div", "compose");
+  compose.append(area);
+  if (!locked) {
+    const button = generateButton("task-input", (agent.title || agent.agentId) + " / " + (input.name || "input"));
+    paintGenerateButton(button);
+    compose.append(button);
+  }
+  const preview = el("div", "markdown prompt-preview");
+  preview.hidden = true;
+  field.append(compose, preview);
+  return field;
+}
+
+function clearTaskCardInputs() {
+  for (const node of document.querySelectorAll("#task-agents .task-card-inputs")) node.remove();
+}
+
+function attachTaskInputsToAgentCards(locked) {
+  clearTaskCardInputs();
+  const review = state.taskInputReview;
+  if (!review) return;
+  for (const agent of review.agents || []) {
+    const card = taskAgentCard(agent.agentId);
+    if (!card) continue;
+    const button = card.querySelector("[data-task-agent]");
+    if (button && button.getAttribute("aria-pressed") !== "true") continue;
+    const box = el("div", "task-card-inputs");
+    for (const input of agent.inputs || []) box.append(taskInputField(agent, input, locked));
+    const nest = card.querySelector(":scope > .feature-subs");
+    if (nest) card.insertBefore(box, nest);
+    else card.append(box);
+  }
+}
+
+function syncTaskInputReview() {
+  const host = document.querySelector("#task-input-review");
+  if (!host || taskInputRun) return;
+  if (taskUpdateCombinesInputs()) {
+    paintTaskInputReview();
+    return;
+  }
+  host.hidden = !taskInputReviewVisible();
+}
+
+function rememberTaskInputValue(area) {
+  const review = state.taskInputReview;
+  if (!review || review.locked || taskStarted()) return;
+  const group = review.agents.find((item) => item.agentId === area.dataset.taskInputAgent);
+  const input = group && (group.inputs || []).find((item) => item.name === area.dataset.taskInputName);
+  if (input) input.value = area.value;
+}
+
+function paintTaskInputReview() {
+  const host = document.querySelector("#task-input-review");
+  if (!host) return;
+  host.replaceChildren();
+  clearTaskCardInputs();
+  if (!taskInputReviewVisible()) {
+    host.hidden = true;
+    return;
+  }
+  const locked = !!(state.taskInputReview && state.taskInputReview.locked) || taskStarted();
+  host.hidden = false;
+  host.append(el("h3", "", "Agent inputs"));
+  host.append(el("p", "hint", locked
+    ? "These inputs were saved with this task. They stay read-only after the task starts."
+    : "These are suggested inputs. Edit them, then Save stores them with this task."));
+  if (taskUpdateCombinesInputs()) {
+    attachTaskInputsToAgentCards(locked);
+    placeGenerateButtons();
+    return;
+  }
+  for (const agent of state.taskInputReview.agents) {
+    const block = el("section", "task-input-agent");
+    block.append(el("h4", "", agent.title || agent.agentId));
+    for (const input of agent.inputs || []) block.append(taskInputField(agent, input, locked));
+    host.append(block);
+  }
+  if (!locked) {
+    const first = host.querySelector("textarea");
+    if (first) first.focus();
+  }
+  placeGenerateButtons();
+  host.scrollIntoView({ block: "nearest" });
+}
+
+async function prepareTaskInputs() {
+  if (taskInputReviewCurrent()) return "save";
+  const description = document.querySelector("#task-description").value.trim();
+  const current = state.taskId ? taskById(state.taskId) : null;
+  const specs = taskInputAgents();
+  const name = document.querySelector("#task-name").value.trim();
+  if (!description || !specs.length || !name) return "save";
+  if (current) {
+    const sameName = name === (current.name || "").trim();
+    const sameDescription = description === (current.description || "").trim();
+    const savedKey = savedTaskInputGroups(current).map((group) => group.agentId).join("\n");
+    const sameAgents = taskInputAgentKey() === savedKey || taskInputAgentKey() === (current.agents || []).map((item) => item.agentId).filter(Boolean).join("\n");
+    if (sameName && sameDescription && sameAgents && (current.inputs || []).length) return "save";
+  }
+  const shown = await fillTaskInputs(specs);
+  return shown ? "wait" : "save";
+}
+
+async function fillTaskInputs(specs) {
+  if (taskInputRun) return taskInputRun.promise;
+  const controller = new AbortController();
+  const name = document.querySelector("#task-name").value.trim();
+  const description = document.querySelector("#task-description").value.trim();
+  const agentKey = specs.map((item) => item.agent.id).join("\n");
+  const promise = (async () => {
+    setTaskInputBusy(true);
+    const review = document.querySelector("#task-input-review");
+    if (review) review.hidden = true;
+    clearTaskCardInputs();
+    const data = await api("/api/tasks/inputs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        description,
+        agents: specs.map((item) => item.agent.id),
+      }),
+      signal: controller.signal,
+    });
+    const agents = (data.agents || []).filter((agent) => (agent.inputs || []).length);
+    if (!agents.length) {
+      state.taskInputReview = null;
+      return false;
+    }
+    state.taskInputReview = { name, description, agentKey, agents, locked: false };
+    return true;
+  })();
+  taskInputRun = { controller, promise };
+  try {
+    return await promise;
+  } finally {
+    if (taskInputRun && taskInputRun.promise === promise) taskInputRun = null;
+    setTaskInputBusy(false);
+    if (taskCreating() && state.taskInputReview) state.taskStep = 2;
+    paintTaskDialogChrome();
+    paintTaskInputReview();
   }
 }
 
@@ -11212,9 +12796,10 @@ function taskStartAgents() {
   return chosen;
 }
 
-function reviewTaskStart() {
+async function reviewTaskStart() {
   const current = state.taskId ? taskById(state.taskId) : null;
   if (current && current.started) return;
+  if (taskInputRun) return;
   const error = document.querySelector("#task-error");
   error.hidden = true;
   const name = document.querySelector("#task-name").value.trim();
@@ -11239,15 +12824,36 @@ function reviewTaskStart() {
     taskError("Turn on at least one agent.");
     return;
   }
-  const label = orchestratorLabel();
-  document.querySelector("#task-start-title").textContent = "Start on " + label;
-  document.querySelector("#task-start-go").textContent = "Start on " + label;
-  const startError = document.querySelector("#task-start-error");
-  startError.hidden = true;
-  startError.textContent = "";
-  paintOrcaSend();
-  document.querySelector("#task-start-dialog").showModal();
-  requestAnimationFrame(placeGenerateButtons);
+  const save = document.querySelector("#task-save");
+  const go = document.querySelector("#task-go");
+  save.disabled = true;
+  go.disabled = true;
+  try {
+    if (taskCreating() && (state.taskStep || 1) === 1) {
+      await nextTaskStep();
+      return;
+    }
+    const gate = await prepareTaskInputs();
+    if (gate !== "save") {
+      if (!taskCreating()) paintTaskInputReview();
+      return;
+    }
+    const label = orchestratorLabel();
+    document.querySelector("#task-start-title").textContent = "Start on " + label;
+    document.querySelector("#task-start-go").textContent = "Start on " + label;
+    const startError = document.querySelector("#task-start-error");
+    startError.hidden = true;
+    startError.textContent = "";
+    paintOrcaSend();
+    document.querySelector("#task-start-dialog").showModal();
+    requestAnimationFrame(placeGenerateButtons);
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+    taskError(err.message);
+  } finally {
+    save.disabled = false;
+    go.disabled = false;
+  }
 }
 
 function taskStartPrompts() {
@@ -11270,141 +12876,269 @@ function taskStartError(message) {
   error.textContent = message;
 }
 
-async function startTask(notes) {
-  const current = state.taskId ? taskById(state.taskId) : null;
-  if (current && current.started) return;
-  const error = document.querySelector("#task-error");
-  error.hidden = true;
-  const name = document.querySelector("#task-name").value.trim();
-  const description = document.querySelector("#task-description").value.trim();
-  if (!name) {
-    taskError("Enter a task name.");
-    return;
-  }
-  if (!description) {
-    taskError("Describe this task.");
-    return;
-  }
-  if (!document.querySelector("#task-group").value) {
-    taskError("Choose a group before starting this task.");
-    return;
-  }
-  const note = taskNote();
-  if (note.length > 4000) {
-    taskError("Description is longer than 4000 characters.");
-    return;
-  }
-  const prompts = notes || taskStartPrompts().notes;
-  const checked = taskStartAgents();
-  if (!checked.length) {
-    taskError("Turn on at least one agent.");
-    return;
-  }
-  const go = document.querySelector("#task-go");
-  const result = document.querySelector("#task-result");
-  const label = orchestratorLabel();
-  go.disabled = true;
-  go.textContent = "Starting…";
-  result.hidden = false;
-  result.classList.remove("error");
-  setResult(result, "Saving…", true);
-  let task;
-  try {
-    task = await saveTaskForm();
-  } catch (err) {
-    result.hidden = true;
-    taskError(err.message);
-    go.disabled = false;
-    go.textContent = "Start on " + label;
-    return;
-  }
-  if (!task) {
-    result.hidden = true;
-    go.disabled = false;
-    go.textContent = "Start on " + label;
-    return;
-  }
-  setResult(result, "Naming the branch…", true);
-  let named;
-  try {
-    named = await api("/api/tasks/" + task.id + "/branch", { method: "POST" });
-  } catch (err) {
-    result.hidden = true;
-    taskError(err.message);
-    go.disabled = false;
-    go.textContent = "Start on " + label;
-    return;
-  }
-  const lines = [];
-  const started = [];
-  let failed = 0;
+function captureTaskStart(notes) {
   const dependents = taskDependents();
-  const ordered = checked.slice().sort((a, b) => Number(dependents.has(b.dataset.taskAgent)) - Number(dependents.has(a.dataset.taskAgent)));
-  for (const box of ordered) {
+  const agents = taskStartAgents().map((box) => {
     const id = box.dataset.taskAgent;
     const agent = agentById(id);
-    const tool = document.querySelector(`[data-task-tool="${CSS.escape(id)}"]`).value;
-    const model = document.querySelector(`[data-task-model="${CSS.escape(id)}"]`).value;
-    setResult(result, "Starting " + id + " on " + label + "…", true);
-    try {
-      const data = await api("/api/agents/" + encodeURIComponent(id) + "/launch", {
+    return {
+      id,
+      title: (agent && (agent.title || agent.name)) || id,
+      tool: document.querySelector(`[data-task-tool="${CSS.escape(id)}"]`).value,
+      model: document.querySelector(`[data-task-model="${CSS.escape(id)}"]`).value,
+      repo: homeRepo(agent),
+      note: (notes && notes.get(id)) || taskNoteWithInputs(id),
+      noteFinal: !!(notes && notes.get(id)),
+      waitFor: dependents.get(id) || [],
+    };
+  });
+  agents.sort((a, b) => Number(dependents.has(b.id)) - Number(dependents.has(a.id)));
+  return {
+    name: document.querySelector("#task-name").value.trim(),
+    agents,
+  };
+}
+
+function setupStepList(plan, label) {
+  return [
+    { id: "save", label: "Saving the task", state: "pending" },
+    { id: "branch", label: "Naming the branch", state: "pending" },
+    ...plan.agents.map((agent) => ({
+      id: agent.id,
+      label: "Setting up " + agent.title + " on " + label,
+      state: "pending",
+    })),
+  ];
+}
+
+function markSetupStep(setup, stepId) {
+  let reached = false;
+  for (const step of setup.steps) {
+    if (step.id === stepId) {
+      step.state = "active";
+      setup.stepLabel = step.label;
+      reached = true;
+    } else {
+      step.state = reached ? "pending" : "done";
+    }
+  }
+}
+
+function setupSignal(setup) {
+  if (setup.stopping) {
+    const controller = new AbortController();
+    controller.abort();
+    return controller.signal;
+  }
+  const controller = new AbortController();
+  setup.controller = controller;
+  return controller.signal;
+}
+
+function paintSetupFoot(id) {
+  const setup = taskSetups.get(String(id));
+  const card = document.querySelector(`#panel-tasks [data-task="${CSS.escape(String(id))}"]`);
+  if (!card) return;
+  if (!setup) {
+    card.classList.remove("is-setting-up");
+    card.removeAttribute("aria-busy");
+    const status = card.querySelector(".task-setup-status");
+    if (status) status.remove();
+    return;
+  }
+  card.classList.add("is-setting-up");
+  card.setAttribute("aria-busy", "true");
+  let foot = card.querySelector(".task-card-foot");
+  if (!foot) {
+    foot = el("div", "task-card-foot");
+    card.append(foot);
+  }
+  let status = foot.querySelector(".task-setup-status");
+  if (!status) {
+    foot.prepend(taskSetupStatus(setup));
+    return;
+  }
+  const text = status.querySelector(".task-setup-text");
+  if (text) text.textContent = setup.stepLabel || "Setting up on Orca";
+}
+
+function paintTaskSetupDialog() {
+  const setup = taskSetupId && taskSetups.get(taskSetupId);
+  const list = document.querySelector("#task-setup-steps");
+  if (!list) return;
+  list.replaceChildren();
+  if (!setup) return;
+  for (const step of setup.steps) {
+    const item = el("li", "task-setup-step" + (step.state === "active" ? " is-active" : step.state === "done" ? " is-done" : ""));
+    item.textContent = step.label;
+    if (step.state === "active") item.setAttribute("aria-current", "step");
+    list.append(item);
+  }
+  const button = document.querySelector("#task-setup-stop");
+  button.disabled = !!setup.stopping;
+  button.textContent = setup.stopping ? "Stopping…" : "Stop";
+  const error = document.querySelector("#task-setup-error");
+  error.hidden = !setup.error;
+  error.textContent = setup.error || "";
+}
+
+function closeTaskSetupDialog(id) {
+  const dialog = document.querySelector("#task-setup-dialog");
+  if (dialog && dialog.open && (!id || taskSetupId === String(id))) dialog.close();
+}
+
+function openTaskSetup(id) {
+  const setup = taskSetups.get(String(id));
+  if (!setup) {
+    openTask(id);
+    return;
+  }
+  taskSetupId = String(id);
+  document.querySelector("#task-setup-title").textContent = "Setting up on " + (setup.label || orchestratorLabel());
+  document.querySelector("#task-setup-name").textContent = setup.name || "";
+  paintTaskSetupDialog();
+  const dialog = document.querySelector("#task-setup-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+function renderTasksKeepingSearch() {
+  const search = document.querySelector("#task-search");
+  const typing = search && document.activeElement === search;
+  const caret = typing ? search.selectionStart : 0;
+  renderTasks();
+  if (!typing) return;
+  const next = document.querySelector("#task-search");
+  if (!next) return;
+  next.focus();
+  if (typeof caret === "number") next.setSelectionRange(caret, caret);
+}
+
+async function refreshTasksFromServer() {
+  const fresh = await api("/api/state");
+  state.data = fresh;
+  renderTasksKeepingSearch();
+  paintTaskSetupDialog();
+}
+
+function setupStopped(setup, err) {
+  return !!(setup && setup.stopping) || !!(err && err.name === "AbortError");
+}
+
+async function runTaskSetup(plan) {
+  const currentId = String(state.taskId || "");
+  if (currentId && taskSetups.has(currentId)) return;
+  const label = orchestratorLabel();
+  const setup = {
+    name: plan.name,
+    label,
+    steps: setupStepList(plan, label),
+    stepLabel: "",
+    stopping: false,
+    error: "",
+    controller: null,
+  };
+  let id = currentId;
+  if (id) {
+    taskSetups.set(id, setup);
+    markSetupStep(setup, "save");
+    renderTasksKeepingSearch();
+  }
+  document.querySelector("#task-start-dialog").close();
+  document.querySelector("#task-dialog").close();
+  try {
+    const task = await postTaskForm(setupSignal(setup));
+    if (setup.stopping) return;
+    id = String(task.id);
+    taskSetups.set(id, setup);
+    markSetupStep(setup, "branch");
+    rememberTask(task);
+    paintTaskSetupDialog();
+    const named = await api("/api/tasks/" + encodeURIComponent(id) + "/branch", {
+      method: "POST",
+      signal: setupSignal(setup),
+    });
+    if (setup.stopping) return;
+    for (const agent of plan.agents) {
+      if (setup.stopping) return;
+      markSetupStep(setup, agent.id);
+      paintSetupFoot(id);
+      paintTaskSetupDialog();
+      const data = await api("/api/agents/" + encodeURIComponent(agent.id) + "/launch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          note: (prompts && prompts.get(id)) || note,
-          noteFinal: !!(prompts && prompts.get(id)),
-          repo: homeRepo(agent),
-          agent: tool,
-          model,
+          note: agent.note,
+          noteFinal: agent.noteFinal,
+          repo: agent.repo,
+          agent: agent.tool,
+          model: agent.model,
           slug: named.slug,
-          taskId: String(task.id),
+          taskId: id,
           ticket: named.ticket || "",
-          waitFor: dependents.get(id) || [],
+          waitFor: agent.waitFor,
         }),
+        signal: setupSignal(setup),
       });
-      if (data.launch.status === "ok") {
-        started.push(id);
-        lines.push(id + ": started on " + label);
-      } else {
-        failed += 1;
-        lines.push(id + ": " + data.launch.detail);
+      if (setup.stopping) return;
+      if (!data.launch || data.launch.status !== "ok") {
+        throw new Error((data.launch && data.launch.detail) || "Could not start " + agent.title);
       }
-    } catch (err) {
-      failed += 1;
-      lines.push(id + ": " + err.message);
+      await refreshTasksFromServer();
     }
-  }
-  try {
-    const fresh = await api("/api/state");
-    state.data = fresh;
-    renderTasks();
+    taskSetups.delete(id);
+    closeTaskSetupDialog(id);
+    await refreshTasksFromServer();
     watchTaskRuns();
+    const count = plan.agents.length;
+    banner("Started " + count + (count === 1 ? " agent" : " agents") + " on " + label + " for " + plan.name + ".");
   } catch (err) {
-    lines.push(err.message);
+    if (setupStopped(setup, err)) return;
+    if (id) taskSetups.delete(id);
+    closeTaskSetupDialog(id);
+    try {
+      await refreshTasksFromServer();
+    } catch (ignored) {}
+    banner(err.message || "Could not set up this task.", true);
   }
-  result.classList.toggle("error", failed > 0);
-  setResult(result, lines.join("\n"), false);
-  if (failed === 0) {
-    document.querySelector("#task-dialog").close();
-    banner("Started " + started.length + (started.length === 1 ? " agent" : " agents") + " on " + label + " for " + name + ".");
-    return;
+}
+
+async function stopTaskSetup() {
+  const id = taskSetupId;
+  const setup = id && taskSetups.get(id);
+  if (!setup || setup.stopping) return;
+  setup.stopping = true;
+  setup.stepLabel = "Stopping…";
+  setup.error = "";
+  if (setup.controller) setup.controller.abort();
+  paintSetupFoot(id);
+  paintTaskSetupDialog();
+  try {
+    const data = await api("/api/tasks/" + encodeURIComponent(id) + "/setup/stop", { method: "POST" });
+    taskSetups.delete(id);
+    closeTaskSetupDialog(id);
+    if (data.task) rememberTask(data.task);
+    else renderTasksKeepingSearch();
+    banner("Moved " + (setup.name || "the task") + " back to TODO.");
+  } catch (err) {
+    setup.stopping = false;
+    setup.error = err.message;
+    const active = setup.steps.find((step) => step.state === "active");
+    if (active) setup.stepLabel = active.label;
+    paintSetupFoot(id);
+    paintTaskSetupDialog();
   }
-  const running = taskById(task.id);
-  if (running && running.started) {
-    openTask(task.id);
-    const shown = document.querySelector("#task-result");
-    shown.hidden = false;
-    shown.classList.add("error");
-    setResult(shown, lines.join("\n"), false);
-    return;
-  }
-  go.disabled = false;
-  go.textContent = "Start on " + label;
 }
 
 document.querySelector("#task-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  reviewTaskStart();
+  if (taskCreating() && (state.taskStep || 1) === 1) {
+    saveTask();
+    return;
+  }
+  reviewTaskStart().catch((err) => {
+    if (err && err.name === "AbortError") return;
+    taskError(err.message);
+  });
 });
 document.querySelector("#task-start-dialog").addEventListener("input", (event) => {
   if (event.target.closest(".compose textarea")) placeGenerateButtons();
@@ -11418,8 +13152,13 @@ document.querySelector("#task-start-form").addEventListener("submit", (event) =>
     taskStartError(prompts.error);
     return;
   }
-  document.querySelector("#task-start-dialog").close();
-  startTask(prompts.notes);
+  runTaskSetup(captureTaskStart(prompts.notes));
+});
+document.querySelector("#task-setup-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+});
+document.querySelector("#task-setup-stop").addEventListener("click", () => {
+  stopTaskSetup();
 });
 document.querySelector("#task-start-back").addEventListener("click", () => {
   document.querySelector("#task-start-dialog").close();
@@ -11427,6 +13166,9 @@ document.querySelector("#task-start-back").addEventListener("click", () => {
 document.querySelector("#task-cancel").addEventListener("click", () => {
   if (document.querySelector("#task-dialog").classList.contains("is-busy")) return;
   document.querySelector("#task-dialog").close();
+});
+document.querySelector("#task-back").addEventListener("click", () => {
+  backTaskStep();
 });
 document.querySelector("#task-save").addEventListener("click", () => {
   saveTask();
@@ -11510,6 +13252,32 @@ document.querySelector("#panel-tasks").addEventListener("click", (event) => {
     renderTasks();
     return;
   }
+  if (event.target.closest("#document-repo-save")) {
+    saveDocumentRepo();
+    return;
+  }
+  if (event.target.closest("#document-full")) {
+    setDocumentExpanded(!state.documentExpanded);
+    return;
+  }
+  if (event.target.closest("#document-find-prev")) {
+    stepDocumentFind(-1);
+    return;
+  }
+  if (event.target.closest("#document-find-next")) {
+    stepDocumentFind(1);
+    return;
+  }
+  const folder = event.target.closest("[data-document-dir]");
+  if (folder) {
+    toggleDocumentDir(folder.dataset.documentDir);
+    return;
+  }
+  const file = event.target.closest("[data-document-file]");
+  if (file) {
+    openDocumentFile(file.dataset.documentFile);
+    return;
+  }
   const remove = event.target.closest("[data-delete-group]");
   if (remove) {
     openDeleteGroup(remove.dataset.deleteGroup);
@@ -11535,8 +13303,86 @@ document.querySelector("#panel-tasks").addEventListener("click", (event) => {
     return;
   }
   const card = event.target.closest("[data-task]");
-  if (card) openTask(card.dataset.task);
+  if (card) {
+    if (taskSetups.has(card.dataset.task)) openTaskSetup(card.dataset.task);
+    else openTask(card.dataset.task);
+  }
 });
+document.querySelector("#panel-tasks").addEventListener("change", (event) => {
+  if (event.target.id !== "document-repo") return;
+  state.documentRepoChoice = event.target.value;
+  syncDocumentSave();
+});
+document.querySelector("#panel-tasks").addEventListener("input", (event) => {
+  if (event.target.id === "document-tree-find") {
+    state.documentTreeQuery = event.target.value;
+    paintDocumentTree();
+    return;
+  }
+  if (event.target.id !== "document-find") return;
+  state.documentQuery = event.target.value;
+  queueDocumentFind();
+});
+document.querySelector("#panel-tasks").addEventListener("search", (event) => {
+  if (event.target.id === "document-tree-find") {
+    state.documentTreeQuery = event.target.value;
+    paintDocumentTree();
+    return;
+  }
+  if (event.target.id !== "document-find") return;
+  state.documentQuery = event.target.value;
+  queueDocumentFind();
+});
+document.querySelector("#panel-tasks").addEventListener("keydown", (event) => {
+  if (event.target.id !== "document-find" || event.key !== "Enter") return;
+  event.preventDefault();
+  if (documentFindTimer) {
+    cancelDocumentFind();
+    sendDocumentFind(state.documentQuery);
+    return;
+  }
+  stepDocumentFind(event.shiftKey ? -1 : 1);
+});
+window.addEventListener("message", onDocumentFindMessage);
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  if (event.target && event.target.id === "document-tree-find" && state.documentTreeQuery) {
+    state.documentTreeQuery = "";
+    paintDocumentTree();
+    event.preventDefault();
+    return;
+  }
+  if (event.target && event.target.id === "document-find" && state.documentQuery) {
+    state.documentQuery = "";
+    state.documentFindCount = 0;
+    state.documentFindIndex = 0;
+    cancelDocumentFind();
+    sendDocumentFind("");
+    syncDocumentFindUi();
+    event.preventDefault();
+    return;
+  }
+  if (!state.documentExpanded) return;
+  setDocumentExpanded(false);
+});
+
+function installMissingPlugins() {
+  api("/api/plugins/missing")
+    .then((data) => {
+      const missing = data.missing || [];
+      const errors = data.errors || [];
+      if (!missing.length) {
+        if (errors.length) banner(errors.join(" "), true);
+        return;
+      }
+      const names = missing.map((item) => (item.name || item.id) + " for " + (item.toolName || item.tool));
+      return api("/api/plugins/install", { method: "POST" }).then(() => {
+        banner("Installed " + names.join(", ") + ".");
+        if (errors.length) banner(errors.join(" "), true);
+      });
+    })
+    .catch((error) => banner(error.message, true));
+}
 
 paintGenerateIcons();
 applySetupMode(savedSetupMode());
@@ -11545,6 +13391,7 @@ api("/api/state")
   .then((data) => {
     render(data);
     refreshAssignedRepoIndexes();
+    installMissingPlugins();
   })
   .catch((error) => {
     const tasks = document.querySelector("#panel-tasks");
