@@ -1,6 +1,7 @@
 //! Pattern: Builder. `Server::builder(..)` sets the optional services (home folder, hooks, branch namer, Atlassian
 //! transport, browser) with named calls instead of public fields assigned after construction.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Result;
@@ -140,6 +141,8 @@ impl ServerBuilder {
             team_mu: RwLock::new(()),
             review_cancel: Arc::new(Mutex::new(None)),
             draft_cancel: Arc::new(Mutex::new(None)),
+            task_setup: Arc::new(Mutex::new(HashMap::new())),
+            task_setup_stop: Arc::new(Mutex::new(HashSet::new())),
             guard: Arc::new(Mutex::new(GuardState::default())),
             mcp_home: self.mcp_home,
             rtk_hooks: self.rtk_hooks,

@@ -10,7 +10,7 @@ use kiki_store as store;
 
 use super::agent_form::AgentForm;
 use super::agent_json::agent_json;
-use super::prepare::model_tool;
+use super::prepare::{model_tool, LaunchRequest};
 use super::Server;
 use crate::api_error::{ApiError, ApiResult, OrStatus};
 use crate::controller::Controller;
@@ -113,10 +113,12 @@ impl Server {
 
     /// Starts the agent and records the attempt, whether it worked or not.
     fn launch_agent(&self, req: &Request) -> ApiResult<Response> {
+        let launch = LaunchRequest::from_request(req).or_status(400)?;
+        let parent = req.ctx.with_timeout(Duration::from_secs(120));
+        // Register before the slower prepare work, so Stop can cancel this launch while it is still starting.
+        let setup = self.arm_task_setup(&launch.task_id, &parent);
         let prep = self.prepare(req, false)?;
-        let ctx = req.ctx.with_timeout(Duration::from_secs(120));
-        let result = self.launch_orchestrator(&ctx, &prep);
-        ctx.cancel();
+        let result = self.launch_orchestrator(setup.ctx(), &prep);
         let (status, detail, raw) = match result {
             Ok(raw) => ("ok", raw.clone(), Some(raw)),
             Err(err) => ("error", format!("{err:#}"), None),

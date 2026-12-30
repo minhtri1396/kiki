@@ -76,6 +76,19 @@ impl Store {
         })
     }
 
+    /// AbandonTaskSetup removes the Orca start of a task and puts the card back in TODO.
+    /// Runs, worktrees, the branch name and the started flag go. The task itself stays.
+    pub fn abandon_task_setup(&self, id: &str) -> Result<Task> {
+        if id.is_empty() {
+            return Err(ErrTaskNotFound.into());
+        }
+        self.with_db(|db| {
+            let tasks = TaskRepo::new(db);
+            tasks.abandon_setup(id)?;
+            tasks.get(id)
+        })
+    }
+
     /// SetTaskBranch stores the English branch slug made from source, the task name it came from.
     pub fn set_task_branch(&self, id: &str, slug: &str, source: &str) -> Result<Task> {
         let slug = slug.trim();

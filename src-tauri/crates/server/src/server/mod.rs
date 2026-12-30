@@ -25,6 +25,7 @@ mod state_rows;
 mod support;
 mod worktree;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Result;
@@ -97,6 +98,11 @@ pub struct Server {
     pub review_cancel: Arc<Mutex<Option<(u64, Ctx)>>>,
     /// The Write with AI run that is filling one agent's tabs. Cancel stops that AI tool.
     pub draft_cancel: Arc<Mutex<Option<(u64, Ctx)>>>,
+    /// The branch-naming or agent-launch step running for a task, so Stop can cancel it.
+    /// The number distinguishes this step from a newer one that replaced it.
+    pub task_setup: Arc<Mutex<HashMap<String, (u64, Ctx)>>>,
+    /// Tasks whose setup Stop is tearing down. A step that starts for one of these is cancelled.
+    pub task_setup_stop: Arc<Mutex<HashSet<String>>>,
     pub guard: Arc<Mutex<GuardState>>,
     /// The home directory used when installing Atlassian MCP and the command hooks; empty uses the current user.
     pub mcp_home: String,

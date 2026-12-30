@@ -82,6 +82,8 @@ impl Server {
     /// Gives the task a branch slug (asking the AI tool for an English name when the stored one is missing,
     /// stale or invalid) and reports it with the task's ticket.
     pub(crate) fn task_branch(&self, ctx: &Ctx, id: &str) -> ApiResult<TaskBranch> {
+        let setup = self.arm_task_setup(id, ctx);
+        let ctx = setup.ctx();
         let mut task = self.store.task(id).map_err(|err| task_error(&err))?;
         let ticket = task_ticket(&task);
         let mut slug = task.branch_slug.clone();

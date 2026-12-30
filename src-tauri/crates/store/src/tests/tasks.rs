@@ -289,3 +289,41 @@ fn task_worktree_ids_are_replaced_and_removed_with_the_task() {
     db.delete_task(&created.id).unwrap();
     assert!(db.task_worktrees(&created.id).unwrap().is_empty());
 }
+
+#[test]
+fn abandon_task_setup_returns_the_card_to_todo() {
+    let (_dir, db) = open_task_store();
+    let created = db
+        .create_task(TaskInput {
+            name: "GE-12 Ship billing".into(),
+            description: "Add invoices.".into(),
+            agents: vec![agent("requirement_planner", "pending")],
+            ..Default::default()
+        })
+        .unwrap();
+    db.set_task_branch(&created.id, "ship_billing", &created.name).unwrap();
+    db.save_task_run(&created.id, "requirement_planner", "term_plan")
+        .unwrap();
+    db.save_task_worktree(&created.id, "document", "wt-docs").unwrap();
+    let started = db.task(&created.id).unwrap();
+    assert!(
+        started.started && started.column == Column::Progress && started.agents[0].status == AgentStatus::Doing,
+        "started = {started:?}"
+    );
+    let reset = db.abandon_task_setup(&created.id).unwrap();
+    assert!(
+        reset.name == "GE-12 Ship billing"
+            && !reset.started
+            && reset.column == Column::Todo
+            && reset.branch_slug.is_empty()
+            && reset.branch_for.is_empty()
+            && reset.runs.is_empty()
+            && reset.agents.len() == 1
+            && reset.agents[0].status == AgentStatus::Pending,
+        "reset = {reset:?}"
+    );
+    assert!(db.task_worktrees(&created.id).unwrap().is_empty());
+    let missing = db.abandon_task_setup("missing").unwrap_err();
+    assert!(is_task_not_found(&missing), "missing = {missing:?}");
+}
+

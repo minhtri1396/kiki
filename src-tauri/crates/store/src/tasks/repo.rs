@@ -196,6 +196,27 @@ impl<'a> TaskRepo<'a> {
         Ok(out)
     }
 
+    /// Drops everything a start on Orca stored and puts the task back in TODO.
+    /// The name, description, group and agent list stay. Every agent is pending again.
+    pub(crate) fn abandon_setup(&self, id: &str) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute("DELETE FROM task_runs WHERE task_id = ?", params![id])?;
+        tx.execute("DELETE FROM task_worktrees WHERE task_id = ?", params![id])?;
+        tx.execute(
+            "UPDATE task_agents SET status = ? WHERE task_id = ?",
+            params![AgentStatus::Pending.as_str(), id],
+        )?;
+        let n = tx.execute(
+            "UPDATE tasks SET started = 0, column_name = ?, done_at = '', branch_slug = '', branch_for = '', updated_at = ? WHERE id = ?",
+            params![Column::Todo.as_str(), now(), id],
+        )?;
+        if n == 0 {
+            return Err(ErrTaskNotFound.into());
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub(crate) fn set_branch(&self, id: &str, slug: &str, source: &str) -> Result<()> {
         let n = self.db.execute(
             "UPDATE tasks SET branch_slug = ?, branch_for = ? WHERE id = ?",

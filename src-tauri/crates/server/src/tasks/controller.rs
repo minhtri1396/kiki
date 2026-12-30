@@ -22,6 +22,7 @@ impl Controller for TaskController {
         router.api("PUT /api/tasks/{id}", TaskController::update);
         router.api("DELETE /api/tasks/{id}", TaskController::delete);
         router.api("POST /api/tasks/{id}/branch", TaskController::branch);
+        router.api("POST /api/tasks/{id}/setup/stop", TaskController::stop_setup);
     }
 }
 
@@ -52,5 +53,11 @@ impl TaskController {
             200,
             &json!({ "taskId": task_id, "slug": slug, "ticket": ticket }),
         ))
+    }
+
+    fn stop_setup(server: &Server, req: &Request) -> ApiResult<Response> {
+        let id = task_id(req)?;
+        let task = server.stop_task_setup(&req.ctx.with_timeout(CLEANUP_TIMEOUT), &id)?;
+        Ok(write_json(200, &json!({ "task": task })))
     }
 }

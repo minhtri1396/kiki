@@ -335,3 +335,83 @@ fn branch_slug_and_ticket() {
     assert_eq!(jira_ticket("see ge-12 now"), "GE-12");
     assert_eq!(jira_ticket("no ticket"), "");
 }
+
+#[test]
+fn stop_setup_cancels_the_running_step_and_returns_the_task_to_todo() {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    use kiki_util::Ctx;
+
+    let (mut app, tmp) = new_task_test_server();
+    let created = create_task(
+        &app,
+        r#"{"name":"GE-12 Ship billing","description":"Add invoices.","agents":[{"agentId":"requirement_planner"}]}"#,
+    );
+    app.store
+        .set_task_branch(&created.id, "ship_billing", "GE-12 Ship billing")
+        .unwrap();
+    app.store
+        .save_task_run(&created.id, "requirement_planner", "term_plan")
+        .unwrap();
+    app.store
+        .save_task_worktree(&created.id, "document", "wt-docs")
+        .unwrap();
+    let id = created.id.clone();
+    let log = tmp.path().join("args");
+    let script = tmp.path().join("orca");
+    let body = format!(
+        r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+if [ "$1" = "status" ]; then
+  printf '%s\n' '{{"ok":true,"result":{{"app":{{"running":true}}}}}}'
+  exit 0
+fi
+printf '%s\n' '{{"ok":true}}'
+"#,
+        log = log.display()
+    );
+    write_script(&script, &body);
+    app.orca = orca::Client {
+        bin: script.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let setup = app.arm_task_setup(&id, &Ctx::background());
+    let ctx = setup.ctx().clone();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    thread::spawn(move || {
+        ready_tx.send(()).unwrap();
+        while !ctx.done() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        drop(setup);
+    });
+    ready_rx.recv().unwrap();
+    let (status, text) = call(&app, "POST", &format!("/api/tasks/{id}/setup/stop"), None);
+    assert_eq!(status, 200, "stop status = {status} body = {text}");
+    let got = std::fs::read_to_string(&log).unwrap();
+    for want in [
+        "terminal close --terminal term_plan --tab --json",
+        "terminal close --worktree id:wt-docs --all --json",
+        "worktree rm --worktree id:wt-docs --json",
+    ] {
+        assert!(got.contains(want), "log missing {want:?}\n{got}");
+    }
+    assert!(
+        got.matches("worktree rm").count() == 1 && !got.contains("branch:"),
+        "a worktree other than the saved one was removed\n{got}"
+    );
+    let task = app.store.task(&id).unwrap();
+    assert!(
+        task.name == "GE-12 Ship billing"
+            && !task.started
+            && task.column == store::Column::Todo
+            && task.branch_slug.is_empty()
+            && task.runs.is_empty()
+            && task.agents[0].status == store::AgentStatus::Pending,
+        "task = {task:?}"
+    );
+    assert!(app.store.task_worktrees(&id).unwrap().is_empty());
+}
+
