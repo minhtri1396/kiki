@@ -5,6 +5,7 @@
 //! user's side (reply, approve) and the record a launch leaves behind.
 
 mod controller;
+mod images;
 mod review;
 mod status;
 mod sync;

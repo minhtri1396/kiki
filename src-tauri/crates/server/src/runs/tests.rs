@@ -271,6 +271,80 @@ fn an_empty_reply_is_refused() {
     assert_eq!((status, text.trim()), (400, r#"{"error":"Enter a reply."}"#));
 }
 
+const TINY_PNG: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+#[test]
+fn a_pasted_image_is_saved_and_named_in_the_reply() {
+    let (mut app, tmp) = new_task_test_server();
+    let log_path = tmp.path().join("args");
+    let script = tmp.path().join("orca");
+    write_script(
+        &script,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\nprintf '%s\\n' '{{\"ok\":true}}'\n",
+            log_path.display()
+        ),
+    );
+    app.orca = orca::Client {
+        bin: script.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let folder = tmp.path().join("backend");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut snap = app.store.load().unwrap();
+    for repo in &mut snap.repos {
+        if repo.kind == "backend" {
+            repo.folder = folder.to_string_lossy().into_owned();
+        }
+    }
+    app.store.save(&snap).unwrap();
+    let created = create_task(
+        &app,
+        r#"{"name":"Ship billing","agents":[{"agentId":"backend_runner","status":"doing"}]}"#,
+    );
+    let id = created.id.clone();
+    app.store.save_task_run(&id, "backend_runner", "term_a").unwrap();
+    app.store
+        .record_task_run(&store::RunUpdate::new(&id, "backend_runner", "idle", store::RunPhase::Review).log("Done."))
+        .unwrap();
+    let body = format!(r#"{{"text":"see this","images":[{{"mediaType":"image/png","data":"{TINY_PNG}"}}]}}"#);
+    let path = format!("/api/tasks/{id}/agents/backend_runner/reply");
+    let (status, text) = call(&app, "POST", &path, Some(&body));
+    assert_eq!(status, 200, "reply status = {status} body = {text}");
+    let sent = std::fs::read_to_string(&log_path).unwrap();
+    assert!(
+        sent.contains("see this") && sent.contains("The user attached these images.") && sent.contains(".png"),
+        "sent = {sent:?}"
+    );
+    let replied = serde_json::from_str::<TaskBody>(&text).unwrap().task;
+    let shown = &replied.runs[0].sections.last().unwrap().user;
+    assert!(
+        shown.contains("see this") && shown.contains("Attached 1 image."),
+        "shown = {shown:?}"
+    );
+    let saved = std::fs::read_dir(folder.join(".kiki").join("attachments").join(&id)).unwrap();
+    assert_eq!(saved.count(), 1);
+
+    let before = std::fs::read_to_string(&log_path).unwrap();
+    app.store
+        .record_task_run(&store::RunUpdate::new(&id, "backend_runner", "idle", store::RunPhase::Review).log("Done."))
+        .unwrap();
+    let (status, text) = call(
+        &app,
+        "POST",
+        &path,
+        Some(r#"{"text":"","images":[{"mediaType":"image/png","data":"aGVsbG8="}]}"#),
+    );
+    assert_eq!(status, 400, "bad image status = {status} body = {text}");
+    assert!(text.contains("Paste a PNG, JPEG, GIF, or WebP image."), "body = {text}");
+    assert_eq!(
+        std::fs::read_to_string(&log_path).unwrap(),
+        before,
+        "a refused image was sent"
+    );
+}
+
 /// The launch prompt asks for a questions block. What the terminal shows right after the launch
 /// is that prompt, and it must not look like a question. A block the agent writes after it must
 /// reach the user as questions, and the answer line must match the format the prompt describes.

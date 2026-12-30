@@ -39,11 +39,13 @@ use kiki_util::Ctx;
 use crate::http::{HttpServer, Request, Response, Router};
 use crate::team::FolderPicker;
 
+pub(crate) use agent_json::catalog_repos;
 pub use builder::ServerBuilder;
 pub use catalog::NamedId;
 pub(crate) use catalog::{tools_from, tools_ready, MCP_ATLASSIAN, MCP_CONFLUENCE, MCP_JIRA};
 pub(crate) use models::ModelsState;
 pub use prepare::LaunchPrep;
+pub(crate) use worktree::worktree_of;
 
 /// The area controllers, as one list for the router.
 pub(crate) mod controllers {

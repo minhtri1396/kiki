@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::images::IncomingImage;
 use crate::api_error::{ApiResult, OrStatus};
 use crate::controller::Controller;
 use crate::http::{read_json, write_json, Request, Response, Router};
@@ -30,9 +31,20 @@ impl Controller for RunController {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
+struct ReplyImage {
+    #[serde(rename = "mediaType", deserialize_with = "null_default")]
+    media_type: String,
+    #[serde(deserialize_with = "null_default")]
+    data: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
 struct ReplyBody {
     #[serde(deserialize_with = "null_default")]
     text: String,
+    #[serde(deserialize_with = "null_default")]
+    images: Vec<ReplyImage>,
 }
 
 impl RunController {
@@ -47,7 +59,15 @@ impl RunController {
         let id = task_id(req)?;
         let agent_id = req.path_value("agentId").trim();
         let body: ReplyBody = read_json(req)?;
-        let task = server.reply_to_agent(&req.ctx, &id, agent_id, &body.text)?;
+        let images: Vec<IncomingImage> = body
+            .images
+            .into_iter()
+            .map(|image| IncomingImage {
+                media_type: image.media_type,
+                data: image.data,
+            })
+            .collect();
+        let task = server.reply_to_agent(&req.ctx, &id, agent_id, &body.text, &images)?;
         Ok(write_json(200, &json!({ "task": task })))
     }
 
